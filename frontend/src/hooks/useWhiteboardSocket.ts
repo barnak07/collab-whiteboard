@@ -20,6 +20,22 @@ interface UseWhiteboardSocketOptions {
 const CURSOR_THROTTLE_MS = 40;
 const SHAPE_MOVE_THROTTLE_MS = 50;
 
+function resolveWsBaseUrl(): string {
+  const configured = import.meta.env.VITE_WS_URL?.trim();
+  if (configured) {
+    const cleaned = configured.replace(/\/+$/, '');
+    if (cleaned.startsWith('https://')) {
+      return `wss://${cleaned.slice('https://'.length)}`;
+    }
+    if (cleaned.startsWith('http://')) {
+      return `ws://${cleaned.slice('http://'.length)}`;
+    }
+    return cleaned;
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}`;
+}
+
 export function useWhiteboardSocket({
   roomId,
   clientId,
@@ -56,13 +72,12 @@ export function useWhiteboardSocket({
       if (closedByCleanup) return;
       setConnectionStatus('connecting');
 
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const params = new URLSearchParams({
         client_id: clientId,
         name: displayName,
         color: clientColor,
       });
-      const wsUrl = `${protocol}//${window.location.host}/ws/${encodeURIComponent(roomId)}?${params.toString()}`;
+      const wsUrl = `${resolveWsBaseUrl()}/ws/${encodeURIComponent(roomId)}?${params.toString()}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
