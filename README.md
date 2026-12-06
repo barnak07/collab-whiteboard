@@ -2,7 +2,7 @@
 
 A real-time multiplayer 2D whiteboard built with **React + TypeScript**, **Fabric.js (v6)**, and a **Python (FastAPI)** WebSocket backend.
 
-**Live Demo:** [https://collab-whiteboard-sandy.vercel.app](https://collab-whiteboard-sandy.vercel.app)
+**Live Demo:** [https://collab-whiteboard-barnak.vercel.app](https://collab-whiteboard-barnak.vercel.app)
 
 > **Note:** The backend runs on Render's free tier and sleeps after 15 minutes of inactivity. If you are the first visitor after an idle period, wait ~30–50 seconds for the connection badge to turn green (`connected`).
 
