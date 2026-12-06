@@ -33,10 +33,28 @@ function getOrCreateTabIdentity() {
   return { clientId, clientColor };
 }
 
+function normalizeRoomId(raw: string | null | undefined): string {
+  const cleaned = raw
+    ?.trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return cleaned && cleaned.length > 0 ? cleaned : 'default';
+}
+
+function generateRoomId(): string {
+  return `room-${crypto.randomUUID().slice(0, 6)}`;
+}
+
+function syncRoomInUrl(roomId: string): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', roomId);
+  window.history.replaceState(null, '', url.toString());
+}
+
 function getRoomIdFromUrl(): string {
   const params = new URLSearchParams(window.location.search);
-  const raw = params.get('room')?.trim();
-  return raw && raw.length > 0 ? raw : 'default';
+  return normalizeRoomId(params.get('room'));
 }
 
 export function App() {
@@ -51,14 +69,23 @@ export function App() {
   );
 
   const identity = useMemo(() => getOrCreateTabIdentity(), []);
-  const roomId = useMemo(() => getRoomIdFromUrl(), []);
+  const [roomId, setRoomId] = useState<string>(() => getRoomIdFromUrl());
   const hasJoined = displayName.length > 0;
 
-  const handleJoinWithName = useCallback((name: string) => {
-    const clean = name.trim().slice(0, 32);
-    if (!clean) return;
-    sessionStorage.setItem('wb_display_name', clean);
-    setDisplayName(clean);
+  const handleJoinWithName = useCallback((name: string, nextRoom: string) => {
+    const cleanName = name.trim().slice(0, 32);
+    if (!cleanName) return;
+    const cleanRoom = normalizeRoomId(nextRoom);
+    sessionStorage.setItem('wb_display_name', cleanName);
+    syncRoomInUrl(cleanRoom);
+    setRoomId(cleanRoom);
+    setDisplayName(cleanName);
+  }, []);
+
+  const handleCreateNewRoom = useCallback(() => {
+    const nextRoom = generateRoomId();
+    syncRoomInUrl(nextRoom);
+    setRoomId(nextRoom);
   }, []);
 
   // Ref bridge so useFabricCanvas mounts first while calling socket senders cleanly
@@ -175,6 +202,7 @@ export function App() {
         clientColor={identity.clientColor}
         status={connectionStatus}
         peers={peers}
+        onCreateNewRoom={handleCreateNewRoom}
       />
 
       <Toolbar
@@ -198,8 +226,9 @@ export function App() {
 
       {!hasJoined && (
         <NamePromptModal
-          roomId={roomId}
+          initialRoomId={roomId}
           accentColor={identity.clientColor}
+          onGenerateRoomId={generateRoomId}
           onJoin={handleJoinWithName}
         />
       )}

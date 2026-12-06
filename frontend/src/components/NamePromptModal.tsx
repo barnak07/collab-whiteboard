@@ -1,27 +1,36 @@
 import { FormEvent, useState } from 'react';
+import { Shuffle } from 'lucide-react';
 
 interface NamePromptModalProps {
-  roomId: string;
+  initialRoomId: string;
   accentColor: string;
-  onJoin: (name: string) => void;
+  onGenerateRoomId: () => string;
+  onJoin: (name: string, roomId: string) => void;
 }
 
 export function NamePromptModal({
-  roomId,
+  initialRoomId,
   accentColor,
+  onGenerateRoomId,
   onJoin,
 }: NamePromptModalProps) {
-  const [value, setValue] = useState('');
-  const trimmed = value.trim();
+  const [name, setName] = useState('');
+  const [roomInput, setRoomInput] = useState(initialRoomId);
+  const trimmedName = name.trim();
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!trimmed) return;
-    onJoin(trimmed);
+    if (!trimmedName) return;
+    onJoin(trimmedName, roomInput);
   };
 
   return (
-    <div className="name-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="join-title">
+    <div
+      className="name-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="join-title"
+    >
       <form className="name-modal-card" onSubmit={handleSubmit}>
         <div className="name-modal-header">
           <span
@@ -33,7 +42,7 @@ export function NamePromptModal({
               Join Whiteboard
             </h2>
             <p className="name-modal-subtitle">
-              Room: <strong>{roomId}</strong>
+              Collaborate live in real time
             </p>
           </div>
         </div>
@@ -47,15 +56,39 @@ export function NamePromptModal({
           type="text"
           maxLength={32}
           placeholder="Enter your name..."
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
           autoFocus
         />
+
+        <label className="name-modal-label" htmlFor="room-id-input">
+          Room
+        </label>
+        <div className="name-modal-room-row">
+          <input
+            id="room-id-input"
+            className="name-modal-input"
+            type="text"
+            maxLength={40}
+            placeholder="default"
+            value={roomInput}
+            onChange={(e) => setRoomInput(e.target.value)}
+          />
+          <button
+            type="button"
+            className="room-shuffle-btn"
+            onClick={() => setRoomInput(onGenerateRoomId())}
+            title="Generate a private room ID"
+            aria-label="Generate a private room ID"
+          >
+            <Shuffle size={15} />
+          </button>
+        </div>
 
         <button
           type="submit"
           className="name-modal-submit"
-          disabled={!trimmed}
+          disabled={!trimmedName}
         >
           Continue to Board
         </button>

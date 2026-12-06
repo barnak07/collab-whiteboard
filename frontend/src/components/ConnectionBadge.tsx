@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Users } from 'lucide-react';
+import { Check, Copy, Plus, Users } from 'lucide-react';
 import { ConnectionStatus, PeerInfo } from '../types/protocol';
 
 interface ConnectionBadgeProps {
@@ -8,6 +8,7 @@ interface ConnectionBadgeProps {
   clientColor: string;
   status: ConnectionStatus;
   peers: PeerInfo[];
+  onCreateNewRoom: () => void;
 }
 
 export function ConnectionBadge({
@@ -16,6 +17,7 @@ export function ConnectionBadge({
   clientColor,
   status,
   peers,
+  onCreateNewRoom,
 }: ConnectionBadgeProps) {
   const [copied, setCopied] = useState(false);
 
@@ -68,6 +70,16 @@ export function ConnectionBadge({
           </span>
         ))}
       </div>
+
+      <button
+        type="button"
+        className="copy-link-btn"
+        onClick={onCreateNewRoom}
+        title="Start a fresh private room"
+      >
+        <Plus size={14} />
+        <span>New Room</span>
+      </button>
 
       <button
         type="button"

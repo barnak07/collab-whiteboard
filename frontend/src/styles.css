@@ -393,6 +393,32 @@ body,
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
 }
 
+.name-modal-room-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.room-shuffle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.room-shuffle-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
 .name-modal-submit {
   margin-top: 4px;
   padding: 10px 16px;
