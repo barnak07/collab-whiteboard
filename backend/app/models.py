@@ -61,6 +61,11 @@ class ViewportSyncMessage(BaseModel):
     mode: Literal["live", "summon"] = "live"
 
 
+class RoomPolicyMessage(BaseModel):
+    type: Literal["room:policy"]
+    allowAllEraser: bool
+
+
 IncomingMessage = Annotated[
     Union[
         ShapeUpsertMessage,
@@ -70,6 +75,7 @@ IncomingMessage = Annotated[
         LaserPointMessage,
         ReactionPopMessage,
         ViewportSyncMessage,
+        RoomPolicyMessage,
     ],
     Field(discriminator="type"),
 ]

@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
+  Crown,
   Eye,
+  Lock,
   Navigation,
   Plus,
   Sparkles,
+  Unlock,
   Users,
 } from 'lucide-react';
 import { ConnectionStatus, PeerInfo } from '../types/protocol';
@@ -13,12 +16,15 @@ import { ConnectionStatus, PeerInfo } from '../types/protocol';
 interface ConnectionBadgeProps {
   roomId: string;
   selfClientId: string;
+  adminClientId: string | null;
+  allowAllEraser: boolean;
   displayName: string;
   clientColor: string;
   status: ConnectionStatus;
   peers: PeerInfo[];
   spotlightClientId: string | null;
   followingClientId: string | null;
+  onToggleAllowAllEraser: () => void;
   onToggleSpotlight: (clientId: string) => void;
   onToggleFollow: (clientId: string) => void;
   onSummonPeers: () => void;
@@ -28,17 +34,21 @@ interface ConnectionBadgeProps {
 export function ConnectionBadge({
   roomId,
   selfClientId,
+  adminClientId,
+  allowAllEraser,
   displayName,
   clientColor,
   status,
   peers,
   spotlightClientId,
   followingClientId,
+  onToggleAllowAllEraser,
   onToggleSpotlight,
   onToggleFollow,
   onSummonPeers,
   onCreateNewRoom,
 }: ConnectionBadgeProps) {
+  const isAdmin = adminClientId === selfClientId;
   const [copied, setCopied] = useState(false);
   const [summoned, setSummoned] = useState(false);
   const [openPeerMenuId, setOpenPeerMenuId] = useState<string | null>(null);
@@ -92,25 +102,33 @@ export function ConnectionBadge({
       </div>
 
       <div className="peer-avatars" ref={avatarsRef}>
-        <button
-          type="button"
-          className={`peer-dot self peer-dot-btn ${
-            spotlightClientId === selfClientId ? 'spotlighted' : ''
-          }`}
-          style={{ backgroundColor: clientColor }}
-          onClick={() => {
-            setOpenPeerMenuId(null);
-            onToggleSpotlight(selfClientId);
-          }}
-          title={`${displayName} (You) — Click to spotlight your strokes`}
-          aria-pressed={spotlightClientId === selfClientId}
-        >
-          {displayName.slice(0, 1).toUpperCase()}
-        </button>
+        <div className="peer-avatar-wrap self-wrap">
+          <button
+            type="button"
+            className={`peer-dot self peer-dot-btn ${
+              spotlightClientId === selfClientId ? 'spotlighted' : ''
+            }`}
+            style={{ backgroundColor: clientColor }}
+            onClick={() => {
+              setOpenPeerMenuId(null);
+              onToggleSpotlight(selfClientId);
+            }}
+            title={`${displayName} (You${isAdmin ? ' · Room Admin' : ''}) — Click to spotlight your strokes`}
+            aria-pressed={spotlightClientId === selfClientId}
+          >
+            {displayName.slice(0, 1).toUpperCase()}
+          </button>
+          {isAdmin && (
+            <span className="admin-crown-badge" title="Room Admin">
+              <Crown size={9} />
+            </span>
+          )}
+        </div>
 
         {peers.slice(0, 5).map((peer) => {
           const isSpotlight = spotlightClientId === peer.clientId;
           const isFollowing = followingClientId === peer.clientId;
+          const isPeerAdmin = adminClientId === peer.clientId;
           const isOpen = openPeerMenuId === peer.clientId;
 
           return (
@@ -126,11 +144,16 @@ export function ConnectionBadge({
                     prev === peer.clientId ? null : peer.clientId,
                   )
                 }
-                title={`${peer.name} — Click for Spotlight & Follow`}
+                title={`${peer.name}${isPeerAdmin ? ' (Room Admin)' : ''} — Click for Spotlight & Follow`}
                 aria-expanded={isOpen}
               >
                 {peer.name.slice(0, 1).toUpperCase()}
               </button>
+              {isPeerAdmin && (
+                <span className="admin-crown-badge" title="Room Admin">
+                  <Crown size={9} />
+                </span>
+              )}
 
               {isOpen && (
                 <div className="peer-action-menu" role="menu">
@@ -163,6 +186,35 @@ export function ConnectionBadge({
           );
         })}
       </div>
+
+      {isAdmin ? (
+        <button
+          type="button"
+          className={`admin-policy-btn ${allowAllEraser ? 'unlocked' : 'locked'}`}
+          onClick={onToggleAllowAllEraser}
+          title={
+            allowAllEraser
+              ? 'Admin: Eraser (All) is UNLOCKED for members. Click to lock to Own only.'
+              : 'Admin: Eraser (All) is LOCKED. Click to unlock Own/All choice for members.'
+          }
+          aria-pressed={allowAllEraser}
+        >
+          {allowAllEraser ? <Unlock size={13} /> : <Lock size={13} />}
+          <span>{allowAllEraser ? 'All Eraser: On' : 'All Eraser: Locked'}</span>
+        </button>
+      ) : (
+        <span
+          className={`admin-policy-status ${allowAllEraser ? 'unlocked' : 'locked'}`}
+          title={
+            allowAllEraser
+              ? 'Room Admin has unlocked Eraser (All)'
+              : 'Room Admin has locked erasing others’ strokes (Own only)'
+          }
+        >
+          {allowAllEraser ? <Unlock size={12} /> : <Lock size={12} />}
+          <span>{allowAllEraser ? 'All: On' : 'All: Locked'}</span>
+        </span>
+      )}
 
       {peers.length > 0 && (
         <button

@@ -4,6 +4,7 @@ import {
   Canvas,
   Ellipse,
   FabricObject,
+  InteractiveFabricObject,
   IText,
   Line,
   Path,
@@ -15,6 +16,18 @@ import {
   TPointerEventInfo,
   util,
 } from 'fabric';
+
+Object.assign(InteractiveFabricObject.ownDefaults, {
+  transparentCorners: false,
+  cornerColor: '#ffffff',
+  cornerStrokeColor: '#2563eb',
+  borderColor: '#2563eb',
+  borderScaleFactor: 1.5,
+  cornerStyle: 'circle',
+  cornerSize: 10,
+  touchCornerSize: 22,
+  padding: 6,
+});
 import { HistoryEntry, HistoryStatus, LocalHistoryStack } from './history';
 import { ViewportTransformState } from '../types/canvasOptions';
 import {
@@ -37,6 +50,7 @@ interface UseFabricCanvasOptions {
   clientId: string;
   activeTool: ToolType;
   eraserScope: EraserScope;
+  allowAllEraser: boolean;
   strokeColor: string;
   strokeWidth: number;
   spotlightClientId: string | null;
@@ -167,6 +181,7 @@ export function useFabricCanvas({
   clientId,
   activeTool,
   eraserScope,
+  allowAllEraser,
   strokeColor,
   strokeWidth,
   spotlightClientId,
@@ -203,6 +218,8 @@ export function useFabricCanvas({
   activeToolRef.current = activeTool;
   const eraserScopeRef = useRef(eraserScope);
   eraserScopeRef.current = eraserScope;
+  const allowAllEraserRef = useRef(allowAllEraser);
+  allowAllEraserRef.current = allowAllEraser;
   const strokeColorRef = useRef(strokeColor);
   strokeColorRef.current = strokeColor;
   const strokeWidthRef = useRef(strokeWidth);
@@ -382,10 +399,16 @@ export function useFabricCanvas({
     };
 
     const removeObjectsWithHistory = (targets: FabricObject[]) => {
-      if (targets.length === 0) return;
+      const deletable = allowAllEraserRef.current
+        ? targets
+        : targets.filter((obj) => {
+            const owner = obj.get('ownerId') as string | undefined;
+            return Boolean(obj.get('isScratchpad')) || !owner || owner === clientIdRef.current;
+          });
+      if (deletable.length === 0) return;
       canvas.discardActiveObject();
-      const serialized = targets.map((obj) => serializeObject(obj));
-      targets.forEach((obj) => canvas.remove(obj));
+      const serialized = deletable.map((obj) => serializeObject(obj));
+      deletable.forEach((obj) => canvas.remove(obj));
       canvas.requestRenderAll();
       syncScratchpadCount(canvas);
       pushHistory({ type: 'delete', shapes: serialized });
@@ -416,12 +439,15 @@ export function useFabricCanvas({
 
     const eraseBetween = (fromPt: Point, toPt: Point) => {
       const radiusScene = 10 / Math.max(0.2, canvas.getZoom());
+      const effectiveScope: EraserScope = allowAllEraserRef.current
+        ? eraserScopeRef.current
+        : 'own';
       const hits = findObjectsHitByEraserSegment(
         canvas.getObjects(),
         fromPt,
         toPt,
         radiusScene,
-        eraserScopeRef.current,
+        effectiveScope,
         clientIdRef.current,
       );
       if (hits.length === 0) return;
@@ -461,8 +487,12 @@ export function useFabricCanvas({
           if (scratchpadModeRef.current) {
             applyScratchpadVisual(snappedObj, true);
           }
+          snappedObj.selectable = true;
+          snappedObj.evented = true;
           applySpotlightToObject(snappedObj, spotlightClientIdRef.current);
           canvas.add(snappedObj);
+          snappedObj.setCoords();
+          canvas.setActiveObject(snappedObj);
           canvas.requestRenderAll();
 
           const snappedSerialized = serializeObject(snappedObj);
@@ -474,6 +504,7 @@ export function useFabricCanvas({
             rawShape: rawSerialized,
             label: result.label,
           });
+          callbacksRef.current.onRequestToolChange('select');
           return;
         }
       }
@@ -1303,10 +1334,16 @@ export function useFabricCanvas({
     const canvas = fabricRef.current;
     if (!canvas) return;
     const selected = canvas.getActiveObjects();
-    if (selected.length === 0) return;
+    const deletable = allowAllEraserRef.current
+      ? selected
+      : selected.filter((obj) => {
+          const owner = obj.get('ownerId') as string | undefined;
+          return Boolean(obj.get('isScratchpad')) || !owner || owner === clientIdRef.current;
+        });
+    if (deletable.length === 0) return;
     canvas.discardActiveObject();
-    const serialized = selected.map((obj) => serializeObject(obj));
-    selected.forEach((obj) => canvas.remove(obj));
+    const serialized = deletable.map((obj) => serializeObject(obj));
+    deletable.forEach((obj) => canvas.remove(obj));
     canvas.requestRenderAll();
     syncScratchpadCount(canvas);
     pushHistory({ type: 'delete', shapes: serialized });

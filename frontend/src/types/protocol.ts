@@ -76,7 +76,8 @@ export type ClientMessage =
       panX: number;
       panY: number;
       mode: ViewportSyncMode;
-    };
+    }
+  | { type: 'room:policy'; allowAllEraser: boolean };
 
 export type ServerMessage =
   | {
@@ -84,6 +85,8 @@ export type ServerMessage =
       roomId: string;
       shapes: SerializedFabricObject[];
       peers: PeerInfo[];
+      adminClientId?: string | null;
+      allowAllEraser?: boolean;
     }
   | {
       type: 'shape:upsert';
@@ -133,6 +136,11 @@ export type ServerMessage =
       mode: ViewportSyncMode;
       senderId: string;
       name: string;
+    }
+  | {
+      type: 'room:policy';
+      adminClientId: string | null;
+      allowAllEraser: boolean;
     }
   | {
       type: 'peer:joined';

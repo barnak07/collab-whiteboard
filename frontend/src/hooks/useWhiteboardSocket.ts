@@ -62,6 +62,8 @@ export function useWhiteboardSocket({
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('connecting');
   const [peers, setPeers] = useState<PeerInfo[]>([]);
+  const [adminClientId, setAdminClientId] = useState<string | null>(null);
+  const [allowAllEraser, setAllowAllEraser] = useState<boolean>(false);
   const [remoteCursors, setRemoteCursors] = useState<
     Record<string, RemoteCursor>
   >({});
@@ -124,8 +126,14 @@ export function useWhiteboardSocket({
         switch (msg.type) {
           case 'room:init':
             setPeers(msg.peers);
+            setAdminClientId(msg.adminClientId ?? null);
+            setAllowAllEraser(Boolean(msg.allowAllEraser));
             setRemoteCursors({});
             onCanvasMessageRef.current(msg);
+            break;
+          case 'room:policy':
+            setAdminClientId(msg.adminClientId);
+            setAllowAllEraser(msg.allowAllEraser);
             break;
           case 'peer:joined':
             setPeers((prev) =>
@@ -288,9 +296,18 @@ export function useWhiteboardSocket({
     [sendMessage],
   );
 
+  const sendRoomPolicy = useCallback(
+    (nextAllowAllEraser: boolean) => {
+      sendMessage({ type: 'room:policy', allowAllEraser: nextAllowAllEraser });
+    },
+    [sendMessage],
+  );
+
   return {
     connectionStatus,
     peers,
+    adminClientId,
+    allowAllEraser,
     remoteCursors,
     sendShapeUpsert,
     sendShapeDelete,
@@ -299,5 +316,6 @@ export function useWhiteboardSocket({
     sendLaserPoint,
     sendReactionPop,
     sendViewportSync,
+    sendRoomPolicy,
   };
 }

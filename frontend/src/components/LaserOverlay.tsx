@@ -8,6 +8,8 @@ interface LaserOverlayProps {
 }
 
 const LASER_TTL_MS = 1500;
+const NEON_RED = '#ff1744';
+const NEON_RED_CORE = '#fff1f2';
 
 export function LaserOverlay({
   trailsRef,
@@ -25,25 +27,25 @@ export function LaserOverlay({
     if (!ctx) return;
 
     const syncSize = () => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
+      const rect = canvas.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
-      const w = parent.clientWidth || window.innerWidth;
-      const h = parent.clientHeight || window.innerHeight;
-      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
-        canvas.width = Math.floor(w * dpr);
-        canvas.height = Math.floor(h * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const w = Math.max(1, rect.width || window.innerWidth);
+      const h = Math.max(1, rect.height || window.innerHeight);
+      const targetW = Math.round(w * dpr);
+      const targetH = Math.round(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { w, h };
     };
     syncSize();
 
     let rafId = 0;
     const render = () => {
-      syncSize();
+      const { w, h } = syncSize();
       const now = performance.now();
-      const w = canvas.clientWidth || window.innerWidth;
-      const h = canvas.clientHeight || window.innerHeight;
       ctx.clearRect(0, 0, w, h);
 
       const trails = trailsRef.current;
@@ -66,11 +68,11 @@ export function LaserOverlay({
           const screen = worldToScreenRef.current(pts[0].x, pts[0].y);
           ctx.save();
           ctx.globalAlpha = alpha;
-          ctx.fillStyle = trail.color;
-          ctx.shadowColor = trail.color;
-          ctx.shadowBlur = 12;
+          ctx.fillStyle = NEON_RED;
+          ctx.shadowColor = NEON_RED;
+          ctx.shadowBlur = 18;
           ctx.beginPath();
-          ctx.arc(screen.x, screen.y, 4, 0, Math.PI * 2);
+          ctx.arc(screen.x, screen.y, 4.5, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
           continue;
@@ -89,11 +91,11 @@ export function LaserOverlay({
           const p0 = worldToScreenRef.current(prev.x, prev.y);
           const p1 = worldToScreenRef.current(curr.x, curr.y);
 
-          ctx.globalAlpha = alpha * 0.85;
-          ctx.strokeStyle = trail.color;
-          ctx.shadowColor = trail.color;
-          ctx.shadowBlur = 14;
-          ctx.lineWidth = 4 + alpha * 3;
+          ctx.globalAlpha = alpha * 0.9;
+          ctx.strokeStyle = NEON_RED;
+          ctx.shadowColor = NEON_RED;
+          ctx.shadowBlur = 18;
+          ctx.lineWidth = 4.5 + alpha * 3;
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
@@ -101,8 +103,8 @@ export function LaserOverlay({
 
           ctx.globalAlpha = alpha;
           ctx.shadowBlur = 0;
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.75;
+          ctx.strokeStyle = NEON_RED_CORE;
+          ctx.lineWidth = 1.8;
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);

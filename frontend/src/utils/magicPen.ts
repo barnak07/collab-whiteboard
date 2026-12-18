@@ -16,7 +16,11 @@ interface XY {
 
 export type MagicSnapResult =
   | { kind: 'raw'; label: string }
-  | { kind: 'line' | 'rect' | 'circle' | 'ellipse' | 'triangle'; label: string; shape: FabricObject };
+  | {
+      kind: 'line' | 'rect' | 'circle' | 'ellipse' | 'triangle';
+      label: string;
+      shape: FabricObject;
+    };
 
 function dist(a: XY, b: XY): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -29,6 +33,16 @@ function pointToSegDist(p: XY, a: XY, b: XY): number {
   if (lenSq === 0) return dist(p, a);
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function polygonArea(pts: XY[]): number {
+  let sum = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(sum) / 2;
 }
 
 function resample(pts: XY[], n: number): XY[] {
@@ -180,13 +194,13 @@ export function beautifyMagicPath(
     evented: selectable,
   };
 
-  // 1. Line
-  if (endDist > 24 && endDist / totalLen > 0.88) {
+  // 1. Line check
+  if (endDist > 22 && endDist / totalLen > 0.89) {
     let maxPerp = 0;
     for (const p of pts) {
       maxPerp = Math.max(maxPerp, pointToSegDist(p, p0, pLast));
     }
-    if (maxPerp / endDist < 0.14) {
+    if (maxPerp / endDist < 0.12) {
       return {
         kind: 'line',
         label: 'Snapped: Line',
@@ -195,21 +209,63 @@ export function beautifyMagicPath(
     }
   }
 
-  // Closed shape candidates
-  const isClosed = endDist < Math.max(36, diag * 0.38) && totalLen > 50;
+  // Closed shape check
+  const isClosed = endDist < Math.max(38, diag * 0.40) && totalLen > 48;
   if (!isClosed || w < 14 || h < 14) {
     return { kind: 'raw', label: 'Freehand' };
   }
 
-  const sampled = resample(pts, 64);
+  const sampled = resample(pts, 72);
+  const boxArea = w * h;
+  const area = polygonArea(sampled);
+  const areaRatio = area / boxArea;
 
-  // 2. Rectangle
+  // 2. Evaluate Ellipse / Circle candidate
+  const boxCx = (minX + maxX) / 2;
+  const boxCy = (minY + maxY) / 2;
+  const meanCx = sampled.reduce((s, p) => s + p.x, 0) / sampled.length;
+  const meanCy = sampled.reduce((s, p) => s + p.y, 0) / sampled.length;
+  const rx = w / 2;
+  const ry = h / 2;
+
+  const evalEllipse = (cx: number, cy: number) => {
+    const rNorms = sampled.map((p) =>
+      Math.hypot((p.x - cx) / rx, (p.y - cy) / ry),
+    );
+    const meanR = rNorms.reduce((a, b) => a + b, 0) / rNorms.length;
+    const variance =
+      rNorms.reduce((a, b) => a + (b - meanR) ** 2, 0) / rNorms.length;
+    const stdR = Math.sqrt(variance);
+    const maxDev = Math.max(...rNorms.map((r) => Math.abs(r - 1)));
+    const score = stdR + Math.abs(meanR - 1) + Math.abs(areaRatio - Math.PI / 4) * 0.6;
+    return { cx, cy, meanR, stdR, maxDev, score };
+  };
+
+  const ellBox = evalEllipse(boxCx, boxCy);
+  const ellMean = evalEllipse(meanCx, meanCy);
+  const ellBest = ellBox.stdR <= ellMean.stdR ? ellBox : ellMean;
+  const ellipseValid =
+    Math.abs(ellBest.meanR - 1) < 0.17 &&
+    ellBest.stdR < 0.16 &&
+    ellBest.maxDev < 0.42 &&
+    areaRatio > 0.58 &&
+    areaRatio < 0.90;
+
+  // 3. Evaluate Rectangle candidate (requires corner visits + high area ratio)
   let edgeErrSum = 0;
   let edgeErrMax = 0;
   let nearLeft = 0;
   let nearRight = 0;
   let nearTop = 0;
   let nearBottom = 0;
+  const corners: XY[] = [
+    { x: minX, y: minY },
+    { x: maxX, y: minY },
+    { x: maxX, y: maxY },
+    { x: minX, y: maxY },
+  ];
+  const cornerMinDist = [Infinity, Infinity, Infinity, Infinity];
+
   for (const p of sampled) {
     const dl = Math.abs(p.x - minX) / w;
     const dr = Math.abs(p.x - maxX) / w;
@@ -218,49 +274,31 @@ export function beautifyMagicPath(
     const m = Math.min(dl, dr, dt, db);
     edgeErrSum += m;
     edgeErrMax = Math.max(edgeErrMax, m);
-    if (dl < 0.15) nearLeft += 1;
-    if (dr < 0.15) nearRight += 1;
-    if (dt < 0.15) nearTop += 1;
-    if (db < 0.15) nearBottom += 1;
+    if (dl < 0.14) nearLeft += 1;
+    if (dr < 0.14) nearRight += 1;
+    if (dt < 0.14) nearTop += 1;
+    if (db < 0.14) nearBottom += 1;
+
+    for (let c = 0; c < 4; c += 1) {
+      cornerMinDist[c] = Math.min(cornerMinDist[c], dist(p, corners[c]) / diag);
+    }
   }
+
+  const cornersVisited = cornerMinDist.filter((d) => d < 0.115).length;
   const meanEdgeErr = edgeErrSum / sampled.length;
-  if (
-    meanEdgeErr < 0.085 &&
+  const rectScore = meanEdgeErr * 2.2 + Math.abs(areaRatio - 1.0) * 0.7;
+  const rectValid =
+    meanEdgeErr < 0.08 &&
     edgeErrMax < 0.22 &&
     nearLeft > 4 &&
     nearRight > 4 &&
     nearTop > 4 &&
-    nearBottom > 4
-  ) {
-    return {
-      kind: 'rect',
-      label: 'Snapped: Rectangle',
-      shape: new Rect({
-        left: minX,
-        top: minY,
-        width: w,
-        height: h,
-        rx: 4,
-        ry: 4,
-        ...commonProps,
-      }),
-    };
-  }
+    nearBottom > 4 &&
+    cornersVisited >= 3 &&
+    areaRatio >= 0.78;
 
-  // 3. Circle / Ellipse
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-  const rx = w / 2;
-  const ry = h / 2;
-  const rNorms = sampled.map((p) =>
-    Math.hypot((p.x - cx) / rx, (p.y - cy) / ry),
-  );
-  const meanR = rNorms.reduce((a, b) => a + b, 0) / rNorms.length;
-  const variance =
-    rNorms.reduce((a, b) => a + (b - meanR) ** 2, 0) / rNorms.length;
-  const stdR = Math.sqrt(variance);
-  const maxDev = Math.max(...rNorms.map((r) => Math.abs(r - 1)));
-  if (Math.abs(meanR - 1) < 0.16 && stdR < 0.16 && maxDev < 0.42) {
+  // Pick best match when Ellipse and Rectangle compete
+  if (ellipseValid && (!rectValid || ellBest.score <= rectScore)) {
     const aspectDiff = Math.abs(rx - ry) / Math.max(rx, ry);
     if (aspectDiff < 0.18) {
       const r = (rx + ry) / 2;
@@ -268,8 +306,8 @@ export function beautifyMagicPath(
         kind: 'circle',
         label: 'Snapped: Circle',
         shape: new Ellipse({
-          left: cx - r,
-          top: cy - r,
+          left: boxCx - r,
+          top: boxCy - r,
           rx: r,
           ry: r,
           ...commonProps,
@@ -289,23 +327,55 @@ export function beautifyMagicPath(
     };
   }
 
-  // 4. Triangle
-  const closedPts = sampled.concat([sampled[0]]);
-  const simplified = rdp(closedPts, diag * 0.09);
-  const verts = simplified.slice(0, -1);
-  if (verts.length === 3) {
-    const area = Math.abs(
-      (verts[0].x * (verts[1].y - verts[2].y) +
-        verts[1].x * (verts[2].y - verts[0].y) +
-        verts[2].x * (verts[0].y - verts[1].y)) /
-        2,
-    );
-    if (area > 0.15 * w * h) {
-      return {
-        kind: 'triangle',
-        label: 'Snapped: Triangle',
-        shape: new Polygon(verts, commonProps),
-      };
+  if (rectValid) {
+    return {
+      kind: 'rect',
+      label: 'Snapped: Rectangle',
+      shape: new Rect({
+        left: minX,
+        top: minY,
+        width: w,
+        height: h,
+        rx: 4,
+        ry: 4,
+        ...commonProps,
+      }),
+    };
+  }
+
+  // 4. Triangle check (rotate loop to start at point farthest from centroid so mid-edge starts work)
+  let farIdx = 0;
+  let farDist = -1;
+  for (let i = 0; i < sampled.length; i += 1) {
+    const d = dist(sampled[i], { x: meanCx, y: meanCy });
+    if (d > farDist) {
+      farDist = d;
+      farIdx = i;
+    }
+  }
+  const rotated = sampled.slice(farIdx).concat(sampled.slice(0, farIdx));
+  const closedRotated = rotated.concat([rotated[0]]);
+
+  for (const epsFactor of [0.085, 0.105, 0.07]) {
+    const simplified = rdp(closedRotated, diag * epsFactor);
+    const verts = simplified.slice(0, -1);
+    if (verts.length === 3) {
+      const triArea = polygonArea(verts);
+      const triAreaRatio = triArea / boxArea;
+      let maxTriErr = 0;
+      for (const p of sampled) {
+        const d0 = pointToSegDist(p, verts[0], verts[1]);
+        const d1 = pointToSegDist(p, verts[1], verts[2]);
+        const d2 = pointToSegDist(p, verts[2], verts[0]);
+        maxTriErr = Math.max(maxTriErr, Math.min(d0, d1, d2));
+      }
+      if (triAreaRatio > 0.25 && triAreaRatio < 0.72 && maxTriErr < diag * 0.11) {
+        return {
+          kind: 'triangle',
+          label: 'Snapped: Triangle',
+          shape: new Polygon(verts, commonProps),
+        };
+      }
     }
   }
 

@@ -617,8 +617,21 @@ body,
 }
 
 /* Eraser Own/All scope selector & badge */
+.eraser-tool-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
 .eraser-tool-btn {
   position: relative;
+}
+
+.eraser-scope-popover {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
 }
 
 .eraser-scope-tag {
@@ -804,6 +817,9 @@ body,
 .laser-layer {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
   pointer-events: none;
   z-index: 18;
 }
@@ -894,6 +910,67 @@ body,
   margin-left: 0;
 }
 
+.peer-avatar-wrap.self-wrap {
+  margin-left: 0;
+}
+
+.admin-crown-badge {
+  position: absolute;
+  top: -4px;
+  right: -3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #ffffff;
+  border: 1.5px solid #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.admin-policy-btn,
+.admin-policy-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.admin-policy-btn {
+  border: 1px solid #cbd5e1;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.admin-policy-btn.locked,
+.admin-policy-status.locked {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+}
+
+.admin-policy-btn.unlocked,
+.admin-policy-status.unlocked {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+}
+
+.admin-policy-btn.locked:hover {
+  background: #fee2e2;
+}
+
+.admin-policy-btn.unlocked:hover {
+  background: #d1fae5;
+}
+
 .peer-dot-btn {
   padding: 0;
   cursor: pointer;
@@ -973,6 +1050,9 @@ body,
 }
 
 .eraser-scope-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 4px 10px;
   border: none;
   border-radius: 999px;
@@ -981,10 +1061,15 @@ body,
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
 }
 
-.eraser-scope-btn:hover {
+.eraser-scope-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.eraser-scope-btn:hover:not(:disabled) {
   background: #f1f5f9;
   color: #0f172a;
 }

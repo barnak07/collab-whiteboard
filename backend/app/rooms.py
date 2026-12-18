@@ -11,6 +11,7 @@ from .models import (
     LaserPointMessage,
     PeerInfo,
     ReactionPopMessage,
+    RoomPolicyMessage,
     ShapeDeleteMessage,
     ShapeUpsertMessage,
     ViewportSyncMessage,
@@ -27,6 +28,8 @@ class ClientSession:
 class RoomState:
     clients: dict[str, ClientSession] = field(default_factory=dict)
     shapes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    admin_client_id: str | None = None
+    allow_all_eraser: bool = False
 
 
 class RoomManager:
@@ -46,6 +49,8 @@ class RoomManager:
         await websocket.accept()
         room = self._get_or_create_room(room_id)
         room.clients[peer.clientId] = ClientSession(websocket=websocket, peer=peer)
+        if room.admin_client_id is None or room.admin_client_id not in room.clients:
+            room.admin_client_id = peer.clientId
 
         other_peers = [
             session.peer.model_dump()
@@ -58,6 +63,8 @@ class RoomManager:
                 "roomId": room_id,
                 "shapes": list(room.shapes.values()),
                 "peers": other_peers,
+                "adminClientId": room.admin_client_id,
+                "allowAllEraser": room.allow_all_eraser,
             }
         )
 
@@ -78,6 +85,17 @@ class RoomManager:
                 {"type": "peer:left", "clientId": client_id},
                 exclude_client_id=client_id,
             )
+            if room.admin_client_id == client_id:
+                room.admin_client_id = next(iter(room.clients.keys()), None)
+                if room.admin_client_id is not None:
+                    await self.broadcast(
+                        room_id,
+                        {
+                            "type": "room:policy",
+                            "adminClientId": room.admin_client_id,
+                            "allowAllEraser": room.allow_all_eraser,
+                        },
+                    )
 
     async def handle_message(self, room_id: str, client_id: str, message: IncomingMessage) -> None:
         room = self._rooms.get(room_id)
@@ -112,13 +130,35 @@ class RoomManager:
         elif isinstance(message, ShapeDeleteMessage):
             if not message.ids:
                 return
+            allowed_ids: list[str] = []
+            blocked_count = 0
             for shape_id in message.ids:
+                existing = room.shapes.get(shape_id)
+                if not room.allow_all_eraser and existing is not None:
+                    owner = existing.get("ownerId")
+                    if isinstance(owner, str) and owner.strip() and owner != client_id:
+                        blocked_count += 1
+                        continue
                 room.shapes.pop(shape_id, None)
+                allowed_ids.append(shape_id)
+
+            if blocked_count > 0 and not allowed_ids:
+                await session.websocket.send_json(
+                    {
+                        "type": "error",
+                        "message": "Admin has locked erasing other users' strokes",
+                    }
+                )
+                return
+
+            if not allowed_ids:
+                return
+
             await self.broadcast(
                 room_id,
                 {
                     "type": "shape:delete",
-                    "ids": message.ids,
+                    "ids": allowed_ids,
                     "senderId": client_id,
                 },
                 exclude_client_id=client_id,
@@ -187,6 +227,24 @@ class RoomManager:
                     "name": session.peer.name,
                 },
                 exclude_client_id=client_id,
+            )
+        elif isinstance(message, RoomPolicyMessage):
+            if client_id != room.admin_client_id:
+                await session.websocket.send_json(
+                    {
+                        "type": "error",
+                        "message": "Only the room admin can lock or unlock Eraser (All)",
+                    }
+                )
+                return
+            room.allow_all_eraser = message.allowAllEraser
+            await self.broadcast(
+                room_id,
+                {
+                    "type": "room:policy",
+                    "adminClientId": room.admin_client_id,
+                    "allowAllEraser": room.allow_all_eraser,
+                },
             )
 
     async def broadcast(

@@ -175,6 +175,7 @@ export function App() {
       panY: number,
       mode: 'live' | 'summon',
     ) => void;
+    sendRoomPolicy: (allowAllEraser: boolean) => void;
   }>({
     sendShapeUpsert: () => {},
     sendShapeDelete: () => {},
@@ -183,7 +184,10 @@ export function App() {
     sendLaserPoint: () => {},
     sendReactionPop: () => {},
     sendViewportSync: () => {},
+    sendRoomPolicy: () => {},
   });
+
+  const allowAllEraserRef = useRef<boolean>(false);
 
   const followingClientIdRef = useRef(followingClientId);
   followingClientIdRef.current = followingClientId;
@@ -281,6 +285,7 @@ export function App() {
     clientId: identity.clientId,
     activeTool,
     eraserScope,
+    allowAllEraser: allowAllEraserRef.current,
     strokeColor,
     strokeWidth,
     spotlightClientId,
@@ -291,7 +296,7 @@ export function App() {
     onBoardClear: () => socketSendersRef.current.sendBoardClear(),
     onCursorMove: (x, y) => socketSendersRef.current.sendCursorMove(x, y),
     onLaserPoint: (strokeId, x, y, ended) => {
-      appendLaserSample(strokeId, identity.clientColor, x, y, ended);
+      appendLaserSample(strokeId, '#ff1744', x, y, ended);
       socketSendersRef.current.sendLaserPoint(strokeId, x, y, ended);
     },
     onEmojiCanvasClick: (x, y) => {
@@ -357,6 +362,8 @@ export function App() {
   const {
     connectionStatus,
     peers,
+    adminClientId,
+    allowAllEraser,
     remoteCursors,
     sendShapeUpsert,
     sendShapeDelete,
@@ -365,6 +372,7 @@ export function App() {
     sendLaserPoint,
     sendReactionPop,
     sendViewportSync,
+    sendRoomPolicy,
   } = useWhiteboardSocket({
     roomId,
     clientId: identity.clientId,
@@ -377,6 +385,14 @@ export function App() {
     onViewportSync: handleRemoteViewportSync,
   });
 
+  allowAllEraserRef.current = allowAllEraser;
+
+  useEffect(() => {
+    if (!allowAllEraser) {
+      setEraserScope('own');
+    }
+  }, [allowAllEraser]);
+
   socketSendersRef.current = {
     sendShapeUpsert,
     sendShapeDelete,
@@ -385,6 +401,7 @@ export function App() {
     sendLaserPoint,
     sendReactionPop,
     sendViewportSync,
+    sendRoomPolicy,
   };
 
   // Clear Spotlight / Follow if target peer leaves or room changes
@@ -571,12 +588,19 @@ export function App() {
       <ConnectionBadge
         roomId={roomId}
         selfClientId={identity.clientId}
+        adminClientId={adminClientId}
+        allowAllEraser={allowAllEraser}
         displayName={displayName || 'Guest'}
         clientColor={identity.clientColor}
         status={connectionStatus}
         peers={peers}
         spotlightClientId={spotlightClientId}
         followingClientId={followingClientId}
+        onToggleAllowAllEraser={() => {
+          if (adminClientId === identity.clientId) {
+            sendRoomPolicy(!allowAllEraser);
+          }
+        }}
         onToggleSpotlight={handleToggleSpotlight}
         onToggleFollow={handleToggleFollow}
         onSummonPeers={handleSummonPeers}
@@ -586,6 +610,7 @@ export function App() {
       <Toolbar
         activeTool={activeTool}
         eraserScope={eraserScope}
+        allowAllEraser={allowAllEraser}
         selectedEmoji={selectedEmoji}
         scratchpadMode={scratchpadMode}
         scratchpadCount={scratchpadCount}

@@ -80,7 +80,19 @@ def test_room_sync_upsert_delete_clear_and_cursors() -> None:
             assert ws1.receive_json() == {"type": "peer:left", "clientId": "u3"}
             assert ws2.receive_json() == {"type": "peer:left", "clientId": "u3"}
 
-            # Delete shape
+            # Delete shape (u1 unlocks All eraser first so u2 can delete u1's shape)
+            ws1.send_json({"type": "room:policy", "allowAllEraser": True})
+            assert ws1.receive_json() == {
+                "type": "room:policy",
+                "adminClientId": "u1",
+                "allowAllEraser": True,
+            }
+            assert ws2.receive_json() == {
+                "type": "room:policy",
+                "adminClientId": "u1",
+                "allowAllEraser": True,
+            }
+
             ws2.send_json({"type": "shape:delete", "ids": ["shape-uuid-1"]})
             assert ws1.receive_json() == {
                 "type": "shape:delete",
@@ -191,3 +203,49 @@ def test_ephemeral_laser_reaction_and_viewport_sync() -> None:
         with client.websocket_connect(f"/ws/{room_id}?client_id=u3") as ws3:
             init3 = ws3.receive_json()
             assert init3["shapes"] == []
+
+
+def test_admin_eraser_policy_and_succession() -> None:
+    room_id = "test-room-admin-policy"
+    with TestClient(app) as client:
+        with client.websocket_connect(f"/ws/{room_id}?client_id=admin-1&name=Admin") as ws_admin:
+            init_admin = ws_admin.receive_json()
+            assert init_admin["adminClientId"] == "admin-1"
+            assert init_admin["allowAllEraser"] is False
+
+            with client.websocket_connect(f"/ws/{room_id}?client_id=member-2&name=Member") as ws_member:
+                init_member = ws_member.receive_json()
+                assert init_member["adminClientId"] == "admin-1"
+                assert init_member["allowAllEraser"] is False
+                assert ws_admin.receive_json()["type"] == "peer:joined"
+
+                # Admin creates a shape
+                ws_admin.send_json({"type": "shape:upsert", "shape": {"id": "a1", "type": "Rect"}})
+                assert ws_member.receive_json()["shape"]["ownerId"] == "admin-1"
+
+                # Member cannot delete admin's shape while locked
+                ws_member.send_json({"type": "shape:delete", "ids": ["a1"]})
+                err = ws_member.receive_json()
+                assert err["type"] == "error"
+
+                # Member cannot unlock room policy
+                ws_member.send_json({"type": "room:policy", "allowAllEraser": True})
+                assert ws_member.receive_json()["type"] == "error"
+
+                # Admin unlocks Eraser (All)
+                ws_admin.send_json({"type": "room:policy", "allowAllEraser": True})
+                assert ws_admin.receive_json()["allowAllEraser"] is True
+                assert ws_member.receive_json()["allowAllEraser"] is True
+
+                # Now member can delete admin's shape
+                ws_member.send_json({"type": "shape:delete", "ids": ["a1"]})
+                assert ws_admin.receive_json() == {
+                    "type": "shape:delete",
+                    "ids": ["a1"],
+                    "senderId": "member-2",
+                }
+
+            # When admin leaves, remaining peer is promoted (if still connected)
+        with client.websocket_connect(f"/ws/{room_id}?client_id=next-1") as ws_next:
+            init_next = ws_next.receive_json()
+            assert init_next["adminClientId"] == "next-1"

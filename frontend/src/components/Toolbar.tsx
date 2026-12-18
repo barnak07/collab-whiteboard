@@ -7,6 +7,7 @@ import {
   Flame,
   Grid3X3,
   Hand,
+  Lock,
   Minus,
   MousePointer2,
   Pencil,
@@ -37,6 +38,7 @@ const EMOJI_CHOICES = ['👍', '👏', '❤️', '😂', '👀', '❓', '🔥', 
 interface ToolbarProps {
   activeTool: ToolType;
   eraserScope: EraserScope;
+  allowAllEraser: boolean;
   selectedEmoji: string;
   scratchpadMode: boolean;
   scratchpadCount: number;
@@ -101,6 +103,7 @@ const PATTERNS: { id: CanvasPattern; label: string }[] = [
 export function Toolbar({
   activeTool,
   eraserScope,
+  allowAllEraser,
   selectedEmoji,
   scratchpadMode,
   scratchpadCount,
@@ -131,11 +134,21 @@ export function Toolbar({
 }: ToolbarProps) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [eraserMenuOpen, setEraserMenuOpen] = useState(false);
   const optionsAnchorRef = useRef<HTMLDivElement | null>(null);
   const emojiAnchorRef = useRef<HTMLDivElement | null>(null);
+  const eraserAnchorRef = useRef<HTMLDivElement | null>(null);
+
+  const effectiveScope: EraserScope = allowAllEraser ? eraserScope : 'own';
 
   useEffect(() => {
-    if (!optionsOpen && !emojiOpen) return;
+    if (activeTool !== 'eraser') {
+      setEraserMenuOpen(false);
+    }
+  }, [activeTool]);
+
+  useEffect(() => {
+    if (!optionsOpen && !emojiOpen && !eraserMenuOpen) return;
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (
@@ -152,11 +165,19 @@ export function Toolbar({
       ) {
         setEmojiOpen(false);
       }
+      if (
+        eraserMenuOpen &&
+        eraserAnchorRef.current &&
+        !eraserAnchorRef.current.contains(target)
+      ) {
+        setEraserMenuOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOptionsOpen(false);
         setEmojiOpen(false);
+        setEraserMenuOpen(false);
       }
     };
     window.addEventListener('pointerdown', handlePointerDown);
@@ -165,10 +186,9 @@ export function Toolbar({
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [optionsOpen, emojiOpen]);
+  }, [optionsOpen, emojiOpen, eraserMenuOpen]);
 
   const showSubpills =
-    activeTool === 'eraser' ||
     Boolean(magicSnapNotice) ||
     scratchpadMode ||
     scratchpadCount > 0;
@@ -177,34 +197,6 @@ export function Toolbar({
     <aside className="floating-toolbar" aria-label="Whiteboard tools">
       {showSubpills && (
         <div className="toolbar-subpills">
-          {activeTool === 'eraser' && (
-            <div
-              className="subpill-card eraser-scope-pill"
-              role="group"
-              aria-label="Eraser target scope"
-            >
-              <span className="eraser-scope-title">Erase</span>
-              <button
-                type="button"
-                className={`eraser-scope-btn ${eraserScope === 'own' ? 'active' : ''}`}
-                onClick={() => onSelectEraserScope('own')}
-                title="Erase only your own strokes and shapes"
-                aria-pressed={eraserScope === 'own'}
-              >
-                Own
-              </button>
-              <button
-                type="button"
-                className={`eraser-scope-btn danger ${eraserScope === 'all' ? 'active' : ''}`}
-                onClick={() => onSelectEraserScope('all')}
-                title="Erase everyone's strokes and shapes"
-                aria-pressed={eraserScope === 'all'}
-              >
-                All
-              </button>
-            </div>
-          )}
-
           {magicSnapNotice && (
             <div className="subpill-card magic-snap-pill">
               <span className="magic-snap-label">{magicSnapNotice.label}</span>
@@ -251,33 +243,99 @@ export function Toolbar({
       )}
 
       <div className="toolbar-group">
-        {TOOLS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            className={`tool-btn ${activeTool === id ? 'active' : ''} ${
-              id === 'eraser' ? 'eraser-tool-btn' : ''
-            }`}
-            onClick={() => onSelectTool(id)}
-            title={
-              id === 'eraser'
-                ? `${label} — ${eraserScope === 'own' ? 'Own strokes only' : 'All strokes'}`
-                : label
-            }
-            aria-label={label}
-            aria-pressed={activeTool === id}
-          >
-            <Icon size={18} />
-            {id === 'eraser' && (
-              <span
-                className={`eraser-scope-tag ${eraserScope}`}
-                aria-hidden="true"
-              >
-                {eraserScope === 'own' ? 'O' : 'A'}
-              </span>
-            )}
-          </button>
-        ))}
+        {TOOLS.map(({ id, label, icon: Icon }) => {
+          if (id === 'eraser') {
+            return (
+              <div key={id} className="eraser-tool-anchor" ref={eraserAnchorRef}>
+                <button
+                  type="button"
+                  className={`tool-btn ${activeTool === 'eraser' ? 'active' : ''} eraser-tool-btn`}
+                  onClick={() => {
+                    if (activeTool !== 'eraser') {
+                      onSelectTool('eraser');
+                      setEraserMenuOpen(true);
+                    } else {
+                      setEraserMenuOpen((open) => !open);
+                    }
+                  }}
+                  title={`${label} — ${
+                    effectiveScope === 'own'
+                      ? allowAllEraser
+                        ? 'Own strokes only (click to switch)'
+                        : 'Own strokes only (All locked by Admin)'
+                      : 'All strokes (click to switch)'
+                  }`}
+                  aria-label={label}
+                  aria-pressed={activeTool === 'eraser'}
+                  aria-expanded={eraserMenuOpen}
+                >
+                  <Icon size={18} />
+                  <span
+                    className={`eraser-scope-tag ${effectiveScope}`}
+                    aria-hidden="true"
+                  >
+                    {effectiveScope === 'own' ? 'O' : 'A'}
+                  </span>
+                </button>
+
+                {eraserMenuOpen && (
+                  <div
+                    className="subpill-card eraser-scope-pill eraser-scope-popover"
+                    role="group"
+                    aria-label="Eraser target scope"
+                  >
+                    <span className="eraser-scope-title">Erase</span>
+                    <button
+                      type="button"
+                      className={`eraser-scope-btn ${effectiveScope === 'own' ? 'active' : ''}`}
+                      onClick={() => {
+                        onSelectEraserScope('own');
+                        setEraserMenuOpen(false);
+                      }}
+                      title="Erase only your own strokes and shapes"
+                      aria-pressed={effectiveScope === 'own'}
+                    >
+                      Own
+                    </button>
+                    <button
+                      type="button"
+                      className={`eraser-scope-btn danger ${effectiveScope === 'all' ? 'active' : ''}`}
+                      disabled={!allowAllEraser}
+                      onClick={() => {
+                        if (!allowAllEraser) return;
+                        onSelectEraserScope('all');
+                        setEraserMenuOpen(false);
+                      }}
+                      title={
+                        allowAllEraser
+                          ? "Erase everyone's strokes and shapes"
+                          : 'Locked by room admin — only Own eraser is allowed'
+                      }
+                      aria-pressed={effectiveScope === 'all'}
+                    >
+                      {!allowAllEraser && <Lock size={11} />}
+                      <span>All</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`tool-btn ${activeTool === id ? 'active' : ''}`}
+              onClick={() => onSelectTool(id)}
+              title={label}
+              aria-label={label}
+              aria-pressed={activeTool === id}
+            >
+              <Icon size={18} />
+            </button>
+          );
+        })}
 
         <div className="emoji-tab-anchor" ref={emojiAnchorRef}>
           <button
