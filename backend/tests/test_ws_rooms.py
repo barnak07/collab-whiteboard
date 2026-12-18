@@ -39,6 +39,7 @@ def test_room_sync_upsert_delete_clear_and_cursors() -> None:
 
             shape_payload = {
                 "id": "shape-uuid-1",
+                "ownerId": "u1",
                 "type": "Rect",
                 "left": 100,
                 "top": 120,
@@ -115,3 +116,78 @@ def test_room_isolation() -> None:
         with client.websocket_connect("/ws/room-beta?client_id=b2") as ws_b2:
             init_b2 = ws_b2.receive_json()
             assert [s["id"] for s in init_b2["shapes"]] == ["beta-1"]
+
+
+def test_shape_owner_id_defaulted_and_preserved() -> None:
+    room_id = "test-room-owner"
+    with TestClient(app) as client:
+        with (
+            client.websocket_connect(f"/ws/{room_id}?client_id=owner-a") as ws_a,
+            client.websocket_connect(f"/ws/{room_id}?client_id=peer-b") as ws_b,
+        ):
+            assert ws_a.receive_json()["type"] == "room:init"
+            assert ws_b.receive_json()["type"] == "room:init"
+            assert ws_a.receive_json()["type"] == "peer:joined"
+
+            # Missing ownerId defaults to sender client_id
+            ws_a.send_json({"type": "shape:upsert", "shape": {"id": "s1", "type": "Path"}})
+            relayed = ws_b.receive_json()
+            assert relayed["shape"]["ownerId"] == "owner-a"
+
+            # Peer modifying the shape without ownerId preserves original ownerId
+            ws_b.send_json({"type": "shape:upsert", "shape": {"id": "s1", "type": "Path", "left": 50}})
+            relayed_back = ws_a.receive_json()
+            assert relayed_back["shape"]["ownerId"] == "owner-a"
+
+        with client.websocket_connect(f"/ws/{room_id}?client_id=late-c") as ws_c:
+            init_c = ws_c.receive_json()
+            assert init_c["shapes"] == [{"id": "s1", "type": "Path", "left": 50, "ownerId": "owner-a"}]
+
+
+def test_ephemeral_laser_reaction_and_viewport_sync() -> None:
+    room_id = "test-room-ephemeral"
+    with TestClient(app) as client:
+        with (
+            client.websocket_connect(f"/ws/{room_id}?client_id=u1&name=Alice&color=%23ef4444") as ws1,
+            client.websocket_connect(f"/ws/{room_id}?client_id=u2&name=Bob&color=%233b82f6") as ws2,
+        ):
+            assert ws1.receive_json()["type"] == "room:init"
+            assert ws2.receive_json()["type"] == "room:init"
+            assert ws1.receive_json()["type"] == "peer:joined"
+
+            ws1.send_json({"type": "laser:point", "strokeId": "l1", "x": 10.5, "y": 20.5, "ended": False})
+            assert ws2.receive_json() == {
+                "type": "laser:point",
+                "strokeId": "l1",
+                "x": 10.5,
+                "y": 20.5,
+                "ended": False,
+                "senderId": "u1",
+                "color": "#ef4444",
+            }
+
+            ws1.send_json({"type": "reaction:pop", "emoji": "🔥", "x": 150, "y": 220})
+            assert ws2.receive_json() == {
+                "type": "reaction:pop",
+                "emoji": "🔥",
+                "x": 150.0,
+                "y": 220.0,
+                "senderId": "u1",
+                "name": "Alice",
+                "color": "#ef4444",
+            }
+
+            ws1.send_json({"type": "viewport:sync", "zoom": 1.5, "panX": -120, "panY": 40, "mode": "summon"})
+            assert ws2.receive_json() == {
+                "type": "viewport:sync",
+                "zoom": 1.5,
+                "panX": -120.0,
+                "panY": 40.0,
+                "mode": "summon",
+                "senderId": "u1",
+                "name": "Alice",
+            }
+
+        with client.websocket_connect(f"/ws/{room_id}?client_id=u3") as ws3:
+            init3 = ws3.receive_json()
+            assert init3["shapes"] == []

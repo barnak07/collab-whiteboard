@@ -6,6 +6,7 @@ import {
   RemoteCursor,
   SerializedFabricObject,
   ServerMessage,
+  ViewportSyncMode,
 } from '../types/protocol';
 
 interface UseWhiteboardSocketOptions {
@@ -15,10 +16,21 @@ interface UseWhiteboardSocketOptions {
   clientColor: string;
   enabled?: boolean;
   onCanvasMessage: (message: ServerMessage) => void;
+  onLaserPoint?: (
+    message: Extract<ServerMessage, { type: 'laser:point' }>,
+  ) => void;
+  onReactionPop?: (
+    message: Extract<ServerMessage, { type: 'reaction:pop' }>,
+  ) => void;
+  onViewportSync?: (
+    message: Extract<ServerMessage, { type: 'viewport:sync' }>,
+  ) => void;
 }
 
 const CURSOR_THROTTLE_MS = 40;
 const SHAPE_MOVE_THROTTLE_MS = 50;
+const LASER_THROTTLE_MS = 20;
+const VIEWPORT_SYNC_THROTTLE_MS = 40;
 
 function resolveWsBaseUrl(): string {
   const configured = import.meta.env.VITE_WS_URL?.trim();
@@ -43,6 +55,9 @@ export function useWhiteboardSocket({
   clientColor,
   enabled = true,
   onCanvasMessage,
+  onLaserPoint,
+  onReactionPop,
+  onViewportSync,
 }: UseWhiteboardSocketOptions) {
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('connecting');
@@ -54,8 +69,16 @@ export function useWhiteboardSocket({
   const wsRef = useRef<WebSocket | null>(null);
   const onCanvasMessageRef = useRef(onCanvasMessage);
   onCanvasMessageRef.current = onCanvasMessage;
+  const onLaserPointRef = useRef(onLaserPoint);
+  onLaserPointRef.current = onLaserPoint;
+  const onReactionPopRef = useRef(onReactionPop);
+  onReactionPopRef.current = onReactionPop;
+  const onViewportSyncRef = useRef(onViewportSync);
+  onViewportSyncRef.current = onViewportSync;
 
   const lastCursorSentAtRef = useRef(0);
+  const lastLaserSentAtRef = useRef(0);
+  const lastViewportSentAtRef = useRef(0);
   const lastShapeMoveSentAtRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
@@ -137,6 +160,15 @@ export function useWhiteboardSocket({
           case 'shape:delete':
           case 'board:clear':
             onCanvasMessageRef.current(msg);
+            break;
+          case 'laser:point':
+            onLaserPointRef.current?.(msg);
+            break;
+          case 'reaction:pop':
+            onReactionPopRef.current?.(msg);
+            break;
+          case 'viewport:sync':
+            onViewportSyncRef.current?.(msg);
             break;
           case 'error':
             console.warn('[ws] server error:', msg.message);
@@ -221,6 +253,41 @@ export function useWhiteboardSocket({
     [sendMessage],
   );
 
+  const sendLaserPoint = useCallback(
+    (strokeId: string, x: number, y: number, ended: boolean) => {
+      if (!ended) {
+        const now = performance.now();
+        if (now - lastLaserSentAtRef.current < LASER_THROTTLE_MS) {
+          return;
+        }
+        lastLaserSentAtRef.current = now;
+      }
+      sendMessage({ type: 'laser:point', strokeId, x, y, ended });
+    },
+    [sendMessage],
+  );
+
+  const sendReactionPop = useCallback(
+    (emoji: string, x: number, y: number) => {
+      sendMessage({ type: 'reaction:pop', emoji, x, y });
+    },
+    [sendMessage],
+  );
+
+  const sendViewportSync = useCallback(
+    (zoom: number, panX: number, panY: number, mode: ViewportSyncMode) => {
+      if (mode === 'live') {
+        const now = performance.now();
+        if (now - lastViewportSentAtRef.current < VIEWPORT_SYNC_THROTTLE_MS) {
+          return;
+        }
+        lastViewportSentAtRef.current = now;
+      }
+      sendMessage({ type: 'viewport:sync', zoom, panX, panY, mode });
+    },
+    [sendMessage],
+  );
+
   return {
     connectionStatus,
     peers,
@@ -229,5 +296,8 @@ export function useWhiteboardSocket({
     sendShapeDelete,
     sendBoardClear,
     sendCursorMove,
+    sendLaserPoint,
+    sendReactionPop,
+    sendViewportSync,
   };
 }

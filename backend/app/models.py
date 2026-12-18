@@ -38,12 +38,38 @@ class CursorMoveMessage(BaseModel):
     y: float
 
 
+class LaserPointMessage(BaseModel):
+    type: Literal["laser:point"]
+    strokeId: str = Field(min_length=1, max_length=64)
+    x: float
+    y: float
+    ended: bool = False
+
+
+class ReactionPopMessage(BaseModel):
+    type: Literal["reaction:pop"]
+    emoji: str = Field(min_length=1, max_length=16)
+    x: float
+    y: float
+
+
+class ViewportSyncMessage(BaseModel):
+    type: Literal["viewport:sync"]
+    zoom: float = Field(ge=0.1, le=10.0)
+    panX: float
+    panY: float
+    mode: Literal["live", "summon"] = "live"
+
+
 IncomingMessage = Annotated[
     Union[
         ShapeUpsertMessage,
         ShapeDeleteMessage,
         BoardClearMessage,
         CursorMoveMessage,
+        LaserPointMessage,
+        ReactionPopMessage,
+        ViewportSyncMessage,
     ],
     Field(discriminator="type"),
 ]

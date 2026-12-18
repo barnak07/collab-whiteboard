@@ -8,9 +8,12 @@ from .models import (
     BoardClearMessage,
     CursorMoveMessage,
     IncomingMessage,
+    LaserPointMessage,
     PeerInfo,
+    ReactionPopMessage,
     ShapeDeleteMessage,
     ShapeUpsertMessage,
+    ViewportSyncMessage,
 )
 
 
@@ -86,12 +89,22 @@ class RoomManager:
 
         if isinstance(message, ShapeUpsertMessage):
             shape_id = str(message.shape["id"])
-            room.shapes[shape_id] = message.shape
+            shape_data = dict(message.shape)
+            existing = room.shapes.get(shape_id)
+            raw_owner = shape_data.get("ownerId")
+            if not isinstance(raw_owner, str) or not raw_owner.strip():
+                existing_owner = existing.get("ownerId") if existing else None
+                shape_data["ownerId"] = (
+                    existing_owner
+                    if isinstance(existing_owner, str) and existing_owner.strip()
+                    else client_id
+                )
+            room.shapes[shape_id] = shape_data
             await self.broadcast(
                 room_id,
                 {
                     "type": "shape:upsert",
-                    "shape": message.shape,
+                    "shape": shape_data,
                     "senderId": client_id,
                 },
                 exclude_client_id=client_id,
@@ -130,6 +143,48 @@ class RoomManager:
                     "senderId": client_id,
                     "name": session.peer.name,
                     "color": session.peer.color,
+                },
+                exclude_client_id=client_id,
+            )
+        elif isinstance(message, LaserPointMessage):
+            await self.broadcast(
+                room_id,
+                {
+                    "type": "laser:point",
+                    "strokeId": message.strokeId,
+                    "x": message.x,
+                    "y": message.y,
+                    "ended": message.ended,
+                    "senderId": client_id,
+                    "color": session.peer.color,
+                },
+                exclude_client_id=client_id,
+            )
+        elif isinstance(message, ReactionPopMessage):
+            await self.broadcast(
+                room_id,
+                {
+                    "type": "reaction:pop",
+                    "emoji": message.emoji,
+                    "x": message.x,
+                    "y": message.y,
+                    "senderId": client_id,
+                    "name": session.peer.name,
+                    "color": session.peer.color,
+                },
+                exclude_client_id=client_id,
+            )
+        elif isinstance(message, ViewportSyncMessage):
+            await self.broadcast(
+                room_id,
+                {
+                    "type": "viewport:sync",
+                    "zoom": message.zoom,
+                    "panX": message.panX,
+                    "panY": message.panY,
+                    "mode": message.mode,
+                    "senderId": client_id,
+                    "name": session.peer.name,
                 },
                 exclude_client_id=client_id,
             )

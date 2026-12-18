@@ -1,11 +1,19 @@
 export type ToolType =
   | 'select'
   | 'pen'
+  | 'magic-pen'
+  | 'eraser'
+  | 'laser'
+  | 'emoji'
   | 'rect'
   | 'ellipse'
   | 'line'
   | 'text'
   | 'pan';
+
+export type EraserScope = 'own' | 'all';
+
+export type ViewportSyncMode = 'live' | 'summon';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 
@@ -26,15 +34,49 @@ export interface RemoteCursor {
 
 export interface SerializedFabricObject {
   id: string;
+  ownerId?: string;
+  isScratchpad?: boolean;
   type: string;
   [key: string]: unknown;
+}
+
+export interface LaserSample {
+  x: number;
+  y: number;
+  createdAt: number;
+}
+
+export interface LaserTrail {
+  strokeId: string;
+  color: string;
+  points: LaserSample[];
+}
+
+export interface FloatingReaction {
+  id: string;
+  emoji: string;
+  x: number;
+  y: number;
+  senderId: string;
+  name: string;
+  color: string;
+  createdAt: number;
 }
 
 export type ClientMessage =
   | { type: 'shape:upsert'; shape: SerializedFabricObject }
   | { type: 'shape:delete'; ids: string[] }
   | { type: 'board:clear' }
-  | { type: 'cursor:move'; x: number; y: number };
+  | { type: 'cursor:move'; x: number; y: number }
+  | { type: 'laser:point'; strokeId: string; x: number; y: number; ended: boolean }
+  | { type: 'reaction:pop'; emoji: string; x: number; y: number }
+  | {
+      type: 'viewport:sync';
+      zoom: number;
+      panX: number;
+      panY: number;
+      mode: ViewportSyncMode;
+    };
 
 export type ServerMessage =
   | {
@@ -64,6 +106,33 @@ export type ServerMessage =
       senderId: string;
       name: string;
       color: string;
+    }
+  | {
+      type: 'laser:point';
+      strokeId: string;
+      x: number;
+      y: number;
+      ended: boolean;
+      senderId: string;
+      color: string;
+    }
+  | {
+      type: 'reaction:pop';
+      emoji: string;
+      x: number;
+      y: number;
+      senderId: string;
+      name: string;
+      color: string;
+    }
+  | {
+      type: 'viewport:sync';
+      zoom: number;
+      panX: number;
+      panY: number;
+      mode: ViewportSyncMode;
+      senderId: string;
+      name: string;
     }
   | {
       type: 'peer:joined';
