@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ConnectionBadge } from './components/ConnectionBadge';
+import { GameOverlay, getGameBounds } from './components/GameOverlay';
 import { LaserOverlay } from './components/LaserOverlay';
 import { NamePromptModal } from './components/NamePromptModal';
 import { ReactionOverlay } from './components/ReactionOverlay';
@@ -18,10 +19,12 @@ import {
 import {
   EraserScope,
   FloatingReaction,
+  GameType,
   LaserTrail,
   SerializedFabricObject,
   ServerMessage,
   ToolType,
+  WorldRectBounds,
 } from './types/protocol';
 
 const CANVAS_OPTIONS_STORAGE_KEY = 'wb_canvas_options';
@@ -109,6 +112,8 @@ export function App() {
   const [summonNotice, setSummonNotice] = useState<string | null>(null);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [laserSignal, setLaserSignal] = useState<number>(0);
+  const [isSpacePressed, setIsSpacePressed] = useState<boolean>(false);
+  const [activeGameBounds, setActiveGameBounds] = useState<WorldRectBounds | null>(null);
   const laserTrailsRef = useRef<Record<string, LaserTrail>>({});
   const magicSnapTimerRef = useRef<number | null>(null);
   const summonTimerRef = useRef<number | null>(null);
@@ -276,8 +281,9 @@ export function App() {
     getViewportCenterWorld,
     isEditingText,
     zoomBy,
+    zoomAtClientPoint,
+    emitCursorAtClientPoint,
     resetView,
-    deleteSelected,
     clearBoard,
     worldToScreen,
   } = useFabricCanvas({
@@ -290,6 +296,7 @@ export function App() {
     strokeWidth,
     spotlightClientId,
     scratchpadMode,
+    activeGameBounds,
     onShapeUpsert: (shape, throttle) =>
       socketSendersRef.current.sendShapeUpsert(shape, throttle),
     onShapeDelete: (ids) => socketSendersRef.current.sendShapeDelete(ids),
@@ -315,6 +322,7 @@ export function App() {
     onZoomChange: setZoomPercent,
     onViewportChange: handleViewportChange,
     onRequestToolChange: setActiveTool,
+    onSpacePressedChange: setIsSpacePressed,
     onHistoryStatusChange: setHistoryStatus,
   });
 
@@ -364,6 +372,7 @@ export function App() {
     peers,
     adminClientId,
     allowAllEraser,
+    gameState,
     remoteCursors,
     sendShapeUpsert,
     sendShapeDelete,
@@ -373,6 +382,10 @@ export function App() {
     sendReactionPop,
     sendViewportSync,
     sendRoomPolicy,
+    sendGameStart,
+    sendGameMove,
+    sendBattleshipsAction,
+    sendGameDiscard,
   } = useWhiteboardSocket({
     roomId,
     clientId: identity.clientId,
@@ -386,6 +399,10 @@ export function App() {
   });
 
   allowAllEraserRef.current = allowAllEraser;
+
+  useEffect(() => {
+    setActiveGameBounds(getGameBounds(gameState));
+  }, [gameState]);
 
   useEffect(() => {
     if (!allowAllEraser) {
@@ -557,6 +574,16 @@ export function App() {
     setMagicSnapNotice(null);
   }, [magicSnapNotice, keepRawMagicSnap]);
 
+  const handleStartGame = useCallback(
+    (gameType: GameType) => {
+      const center = getViewportCenterWorld();
+      sendGameStart(gameType, center.x, center.y);
+    },
+    [getViewportCenterWorld, sendGameStart],
+  );
+
+  const isRoomAdmin = adminClientId === identity.clientId;
+
   return (
     <div className="whiteboard-app">
       <div
@@ -566,6 +593,19 @@ export function App() {
       >
         <canvas ref={canvasElRef} />
       </div>
+
+      <GameOverlay
+        game={gameState}
+        selfClientId={identity.clientId}
+        isPanning={activeTool === 'pan' || isSpacePressed}
+        zoom={viewportTransform.zoom}
+        viewportVersion={viewportVersion}
+        worldToScreen={worldToScreen}
+        onCellClick={sendGameMove}
+        onBattleshipsAction={sendBattleshipsAction}
+        onWheelZoom={zoomAtClientPoint}
+        onPointerMoveClient={emitCursorAtClientPoint}
+      />
 
       <LaserOverlay
         trailsRef={laserTrailsRef}
@@ -620,10 +660,14 @@ export function App() {
         zoomPercent={zoomPercent}
         canUndo={historyStatus.canUndo}
         canRedo={historyStatus.canRedo}
+        hasActiveGame={Boolean(gameState)}
+        isRoomAdmin={isRoomAdmin}
         canvasOptions={canvasOptions}
         onSelectTool={setActiveTool}
         onSelectEraserScope={setEraserScope}
         onTriggerEmoji={handleTriggerEmoji}
+        onStartGame={handleStartGame}
+        onDiscardGame={sendGameDiscard}
         onToggleScratchpadMode={() => setScratchpadMode((prev) => !prev)}
         onPublishScratchpad={() => {
           publishScratchpad();
@@ -639,7 +683,6 @@ export function App() {
         onZoomIn={() => zoomBy(1.15)}
         onZoomOut={() => zoomBy(1 / 1.15)}
         onResetView={resetView}
-        onDeleteSelected={deleteSelected}
         onClearBoard={clearBoard}
       />
 

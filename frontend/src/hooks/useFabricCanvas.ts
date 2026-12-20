@@ -35,6 +35,7 @@ import {
   SerializedFabricObject,
   ServerMessage,
   ToolType,
+  WorldRectBounds,
 } from '../types/protocol';
 import { findObjectsHitByEraserSegment } from '../utils/eraserHitTest';
 import { beautifyMagicPath } from '../utils/magicPen';
@@ -55,6 +56,7 @@ interface UseFabricCanvasOptions {
   strokeWidth: number;
   spotlightClientId: string | null;
   scratchpadMode: boolean;
+  activeGameBounds: WorldRectBounds | null;
   onShapeUpsert: (shape: SerializedFabricObject, throttle?: boolean) => void;
   onShapeDelete: (ids: string[]) => void;
   onBoardClear: () => void;
@@ -66,11 +68,39 @@ interface UseFabricCanvasOptions {
   onZoomChange: (zoomPercent: number) => void;
   onViewportChange: (viewport: ViewportTransformState, isManual: boolean) => void;
   onRequestToolChange: (tool: ToolType) => void;
+  onSpacePressedChange?: (pressed: boolean) => void;
   onHistoryStatusChange?: (status: HistoryStatus) => void;
 }
 
 const ERASER_CURSOR =
   `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Ccircle cx='11' cy='11' r='9' fill='rgba(239,68,68,0.14)' stroke='%23ef4444' stroke-width='1.5'/%3E%3C/svg%3E") 11 11, crosshair`;
+
+function isPointInBounds(
+  pt: { x: number; y: number },
+  bounds: WorldRectBounds | null,
+): boolean {
+  if (!bounds) return false;
+  return (
+    pt.x >= bounds.left &&
+    pt.x <= bounds.right &&
+    pt.y >= bounds.top &&
+    pt.y <= bounds.bottom
+  );
+}
+
+function doesObjectOverlapBounds(
+  obj: FabricObject,
+  bounds: WorldRectBounds | null,
+): boolean {
+  if (!bounds) return false;
+  const bbox = obj.getBoundingRect();
+  return !(
+    bbox.left + bbox.width < bounds.left ||
+    bbox.left > bounds.right ||
+    bbox.top + bbox.height < bounds.top ||
+    bbox.top > bounds.bottom
+  );
+}
 
 function readViewportTransform(canvas: Canvas): ViewportTransformState {
   const vpt = canvas.viewportTransform;
@@ -186,6 +216,7 @@ export function useFabricCanvas({
   strokeWidth,
   spotlightClientId,
   scratchpadMode,
+  activeGameBounds,
   onShapeUpsert,
   onShapeDelete,
   onBoardClear,
@@ -197,6 +228,7 @@ export function useFabricCanvas({
   onZoomChange,
   onViewportChange,
   onRequestToolChange,
+  onSpacePressedChange,
   onHistoryStatusChange,
 }: UseFabricCanvasOptions) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -228,6 +260,8 @@ export function useFabricCanvas({
   spotlightClientIdRef.current = spotlightClientId;
   const scratchpadModeRef = useRef(scratchpadMode);
   scratchpadModeRef.current = scratchpadMode;
+  const activeGameBoundsRef = useRef(activeGameBounds);
+  activeGameBoundsRef.current = activeGameBounds;
 
   const callbacksRef = useRef({
     onShapeUpsert,
@@ -241,6 +275,7 @@ export function useFabricCanvas({
     onZoomChange,
     onViewportChange,
     onRequestToolChange,
+    onSpacePressedChange,
     onHistoryStatusChange,
   });
   callbacksRef.current = {
@@ -255,6 +290,7 @@ export function useFabricCanvas({
     onZoomChange,
     onViewportChange,
     onRequestToolChange,
+    onSpacePressedChange,
     onHistoryStatusChange,
   };
 
@@ -438,6 +474,10 @@ export function useFabricCanvas({
     };
 
     const eraseBetween = (fromPt: Point, toPt: Point) => {
+      const bounds = activeGameBoundsRef.current;
+      if (isPointInBounds(fromPt, bounds) || isPointInBounds(toPt, bounds)) {
+        return;
+      }
       const radiusScene = 10 / Math.max(0.2, canvas.getZoom());
       const effectiveScope: EraserScope = allowAllEraserRef.current
         ? eraserScopeRef.current
@@ -463,6 +503,11 @@ export function useFabricCanvas({
     const onPathCreated = (opt: { path: FabricObject }) => {
       if (disposed || isApplyingRemoteRef.current || isApplyingHistoryRef.current) return;
       const pathObj = opt.path;
+      if (doesObjectOverlapBounds(pathObj, activeGameBoundsRef.current)) {
+        canvas.remove(pathObj);
+        canvas.requestRenderAll();
+        return;
+      }
       const isSelect = activeToolRef.current === 'select' && !isSpacePressedRef.current;
 
       if (activeToolRef.current === 'magic-pen' && !isSpacePressedRef.current) {
@@ -597,8 +642,12 @@ export function useFabricCanvas({
         return;
       }
 
+      const scenePt = canvas.getScenePoint(opt.e);
+      if (isPointInBounds(scenePt, activeGameBoundsRef.current)) {
+        return;
+      }
+
       if (effectiveTool === 'eraser') {
-        const scenePt = canvas.getScenePoint(opt.e);
         isErasing = true;
         erasedBatch = [];
         lastEraseScenePt = scenePt;
@@ -607,7 +656,6 @@ export function useFabricCanvas({
       }
 
       if (effectiveTool === 'laser') {
-        const scenePt = canvas.getScenePoint(opt.e);
         activeLaserStrokeId = crypto.randomUUID();
         lastLaserPt = scenePt;
         callbacksRef.current.onLaserPoint?.(
@@ -620,7 +668,6 @@ export function useFabricCanvas({
       }
 
       if (effectiveTool === 'emoji') {
-        const scenePt = canvas.getScenePoint(opt.e);
         callbacksRef.current.onEmojiCanvasClick?.(scenePt.x, scenePt.y);
         return;
       }
@@ -629,7 +676,6 @@ export function useFabricCanvas({
         return;
       }
 
-      const scenePt = canvas.getScenePoint(opt.e);
       const color = strokeColorRef.current;
       const width = strokeWidthRef.current;
 
@@ -797,7 +843,10 @@ export function useFabricCanvas({
         tooSmall = Math.hypot(dx, dy) < 3;
       }
 
-      if (tooSmall) {
+      if (
+        tooSmall ||
+        doesObjectOverlapBounds(finished, activeGameBoundsRef.current)
+      ) {
         canvas.remove(finished);
         canvas.requestRenderAll();
         return;
@@ -858,6 +907,7 @@ export function useFabricCanvas({
       if (e.code === 'Space' && !isSpacePressedRef.current) {
         e.preventDefault();
         isSpacePressedRef.current = true;
+        callbacksRef.current.onSpacePressedChange?.(true);
         syncToolToCanvas(
           canvas,
           activeToolRef.current,
@@ -878,6 +928,7 @@ export function useFabricCanvas({
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space' && isSpacePressedRef.current) {
         isSpacePressedRef.current = false;
+        callbacksRef.current.onSpacePressedChange?.(false);
         syncToolToCanvas(
           canvas,
           activeToolRef.current,
@@ -1330,31 +1381,6 @@ export function useFabricCanvas({
     callbacksRef.current.onViewportChange({ zoom: 1, panX: 0, panY: 0 }, true);
   }, []);
 
-  const deleteSelected = useCallback(() => {
-    const canvas = fabricRef.current;
-    if (!canvas) return;
-    const selected = canvas.getActiveObjects();
-    const deletable = allowAllEraserRef.current
-      ? selected
-      : selected.filter((obj) => {
-          const owner = obj.get('ownerId') as string | undefined;
-          return Boolean(obj.get('isScratchpad')) || !owner || owner === clientIdRef.current;
-        });
-    if (deletable.length === 0) return;
-    canvas.discardActiveObject();
-    const serialized = deletable.map((obj) => serializeObject(obj));
-    deletable.forEach((obj) => canvas.remove(obj));
-    canvas.requestRenderAll();
-    syncScratchpadCount(canvas);
-    pushHistory({ type: 'delete', shapes: serialized });
-    const sharedIds = serialized
-      .filter((item) => !item.isScratchpad)
-      .map((item) => item.id);
-    if (sharedIds.length > 0) {
-      callbacksRef.current.onShapeDelete(sharedIds);
-    }
-  }, [pushHistory, syncScratchpadCount]);
-
   const clearBoard = useCallback(() => {
     const canvas = fabricRef.current;
     if (!canvas) return;
@@ -1383,6 +1409,39 @@ export function useFabricCanvas({
     return { x: pt.x, y: pt.y };
   }, []);
 
+  const zoomAtClientPoint = useCallback(
+    (clientX: number, clientY: number, deltaY: number) => {
+      const canvas = fabricRef.current;
+      const el = canvasElRef.current;
+      if (!canvas || !el) return;
+      const rect = el.getBoundingClientRect();
+      const offsetX = clientX - rect.left;
+      const offsetY = clientY - rect.top;
+      let zoom = canvas.getZoom();
+      zoom *= 0.999 ** deltaY;
+      zoom = Math.min(4, Math.max(0.2, zoom));
+      canvas.zoomToPoint(new Point(offsetX, offsetY), zoom);
+      callbacksRef.current.onZoomChange(Math.round(zoom * 100));
+      callbacksRef.current.onViewportChange(readViewportTransform(canvas), true);
+    },
+    [],
+  );
+
+  const emitCursorAtClientPoint = useCallback(
+    (clientX: number, clientY: number) => {
+      const canvas = fabricRef.current;
+      const el = canvasElRef.current;
+      if (!canvas || !el) return;
+      const rect = el.getBoundingClientRect();
+      const pt = util.transformPoint(
+        new Point(clientX - rect.left, clientY - rect.top),
+        util.invertTransform(canvas.viewportTransform),
+      );
+      callbacksRef.current.onCursorMove(pt.x, pt.y);
+    },
+    [],
+  );
+
   return {
     containerRef,
     canvasElRef,
@@ -1396,8 +1455,9 @@ export function useFabricCanvas({
     getViewportCenterWorld,
     isEditingText,
     zoomBy,
+    zoomAtClientPoint,
+    emitCursorAtClientPoint,
     resetView,
-    deleteSelected,
     clearBoard,
     worldToScreen,
   };

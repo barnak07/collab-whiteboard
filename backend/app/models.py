@@ -66,6 +66,31 @@ class RoomPolicyMessage(BaseModel):
     allowAllEraser: bool
 
 
+class GameStartMessage(BaseModel):
+    type: Literal["game:start"]
+    gameType: Literal["tictactoe", "battleships"]
+    x: float
+    y: float
+
+
+class GameMoveMessage(BaseModel):
+    type: Literal["game:move"]
+    cell: int = Field(ge=0, le=8)
+
+
+class GameBattleshipsActionMessage(BaseModel):
+    type: Literal["game:bs_action"]
+    action: Literal["place", "remove", "randomize", "ready", "unready", "fire"]
+    shipIndex: int | None = Field(default=None, ge=0, le=3)
+    startCell: int | None = Field(default=None, ge=0, le=63)
+    orientation: Literal["H", "V"] | None = None
+    cell: int | None = Field(default=None, ge=0, le=63)
+
+
+class GameDiscardMessage(BaseModel):
+    type: Literal["game:discard"]
+
+
 IncomingMessage = Annotated[
     Union[
         ShapeUpsertMessage,
@@ -76,6 +101,10 @@ IncomingMessage = Annotated[
         ReactionPopMessage,
         ViewportSyncMessage,
         RoomPolicyMessage,
+        GameStartMessage,
+        GameMoveMessage,
+        GameBattleshipsActionMessage,
+        GameDiscardMessage,
     ],
     Field(discriminator="type"),
 ]

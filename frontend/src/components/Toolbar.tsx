@@ -5,6 +5,7 @@ import {
   Eraser,
   EyeOff,
   Flame,
+  Gamepad2,
   Grid3X3,
   Hand,
   Lock,
@@ -14,10 +15,10 @@ import {
   Redo2,
   RotateCcw,
   Send,
+  Ship,
   SlidersHorizontal,
   Smile,
   Square,
-  SquareX,
   Trash2,
   Type,
   Undo2,
@@ -31,9 +32,15 @@ import {
   CanvasOptions,
   CanvasPattern,
 } from '../types/canvasOptions';
-import { EraserScope, ToolType } from '../types/protocol';
+import { EraserScope, GameType, ToolType } from '../types/protocol';
 
-const EMOJI_CHOICES = ['👍', '👏', '❤️', '😂', '👀', '❓', '🔥', '🎉'];
+const FREQUENT_EMOJIS = ['💀', '😭', '🔥', '👀', '🤡', '🙃', '💅', '❤️'];
+
+const OTHER_DAILY_EMOJIS = [
+  '👍', '👎', '😂', '🤣', '🥹', '😊', '😎', '🥳',
+  '🤔', '🫡', '🫠', '😬', '🙄', '😴', '🤯', '😱',
+  '👏', '🙌', '🙏', '💯', '✅', '❌', '❓', '🎉',
+];
 
 interface ToolbarProps {
   activeTool: ToolType;
@@ -48,10 +55,14 @@ interface ToolbarProps {
   zoomPercent: number;
   canUndo: boolean;
   canRedo: boolean;
+  hasActiveGame: boolean;
+  isRoomAdmin: boolean;
   canvasOptions: CanvasOptions;
   onSelectTool: (tool: ToolType) => void;
   onSelectEraserScope: (scope: EraserScope) => void;
   onTriggerEmoji: (emoji: string) => void;
+  onStartGame: (gameType: GameType) => void;
+  onDiscardGame: () => void;
   onToggleScratchpadMode: () => void;
   onPublishScratchpad: () => void;
   onDiscardScratchpad: () => void;
@@ -64,7 +75,6 @@ interface ToolbarProps {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetView: () => void;
-  onDeleteSelected: () => void;
   onClearBoard: () => void;
 }
 
@@ -113,10 +123,14 @@ export function Toolbar({
   zoomPercent,
   canUndo,
   canRedo,
+  hasActiveGame,
+  isRoomAdmin,
   canvasOptions,
   onSelectTool,
   onSelectEraserScope,
   onTriggerEmoji,
+  onStartGame,
+  onDiscardGame,
   onToggleScratchpadMode,
   onPublishScratchpad,
   onDiscardScratchpad,
@@ -129,15 +143,16 @@ export function Toolbar({
   onZoomIn,
   onZoomOut,
   onResetView,
-  onDeleteSelected,
   onClearBoard,
 }: ToolbarProps) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [eraserMenuOpen, setEraserMenuOpen] = useState(false);
+  const [gamesOpen, setGamesOpen] = useState(false);
   const optionsAnchorRef = useRef<HTMLDivElement | null>(null);
   const emojiAnchorRef = useRef<HTMLDivElement | null>(null);
   const eraserAnchorRef = useRef<HTMLDivElement | null>(null);
+  const gamesAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const effectiveScope: EraserScope = allowAllEraser ? eraserScope : 'own';
 
@@ -148,7 +163,13 @@ export function Toolbar({
   }, [activeTool]);
 
   useEffect(() => {
-    if (!optionsOpen && !emojiOpen && !eraserMenuOpen) return;
+    if (hasActiveGame) {
+      setGamesOpen(false);
+    }
+  }, [hasActiveGame]);
+
+  useEffect(() => {
+    if (!optionsOpen && !emojiOpen && !eraserMenuOpen && !gamesOpen) return;
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (
@@ -172,12 +193,20 @@ export function Toolbar({
       ) {
         setEraserMenuOpen(false);
       }
+      if (
+        gamesOpen &&
+        gamesAnchorRef.current &&
+        !gamesAnchorRef.current.contains(target)
+      ) {
+        setGamesOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOptionsOpen(false);
         setEmojiOpen(false);
         setEraserMenuOpen(false);
+        setGamesOpen(false);
       }
     };
     window.addEventListener('pointerdown', handlePointerDown);
@@ -186,12 +215,34 @@ export function Toolbar({
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [optionsOpen, emojiOpen, eraserMenuOpen]);
+  }, [optionsOpen, emojiOpen, eraserMenuOpen, gamesOpen]);
 
   const showSubpills =
     Boolean(magicSnapNotice) ||
     scratchpadMode ||
     scratchpadCount > 0;
+
+  const renderEmojiGrid = (emojis: string[]) => (
+    <div className="emoji-grid">
+      {emojis.map((emoji) => (
+        <button
+          key={emoji}
+          type="button"
+          className={`emoji-choice-btn ${
+            activeTool === 'emoji' && selectedEmoji === emoji ? 'active' : ''
+          }`}
+          onClick={() => {
+            onTriggerEmoji(emoji);
+            onSelectTool('emoji');
+            setEmojiOpen(false);
+          }}
+          title={`React with ${emoji} (click board to place more)`}
+        >
+          {emoji}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <aside className="floating-toolbar" aria-label="Whiteboard tools">
@@ -356,27 +407,110 @@ export function Toolbar({
               aria-label="Emoji reactions"
             >
               <div className="canvas-options-label">Reactions</div>
-              <div className="emoji-grid">
-                {EMOJI_CHOICES.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    className={`emoji-choice-btn ${
-                      activeTool === 'emoji' && selectedEmoji === emoji
-                        ? 'active'
-                        : ''
-                    }`}
-                    onClick={() => {
-                      onTriggerEmoji(emoji);
-                      onSelectTool('emoji');
-                      setEmojiOpen(false);
-                    }}
-                    title={`React with ${emoji} (click board to place more)`}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
+              {renderEmojiGrid(FREQUENT_EMOJIS)}
+              <div className="emoji-layer-divider" />
+              {renderEmojiGrid(OTHER_DAILY_EMOJIS)}
+            </div>
+          )}
+        </div>
+
+        <div className="games-menu-anchor" ref={gamesAnchorRef}>
+          <button
+            type="button"
+            className={`tool-btn ${hasActiveGame || gamesOpen ? 'active' : ''}`}
+            onClick={() => {
+              if (hasActiveGame) {
+                if (isRoomAdmin) {
+                  onDiscardGame();
+                }
+                return;
+              }
+              setGamesOpen((open) => !open);
+            }}
+            title={
+              hasActiveGame
+                ? isRoomAdmin
+                  ? 'Discard active game'
+                  : 'Game active — room owner can click to discard'
+                : 'Mini Games'
+            }
+            aria-label="Mini Games"
+            aria-expanded={gamesOpen}
+            aria-pressed={hasActiveGame}
+          >
+            <Gamepad2 size={18} />
+          </button>
+
+          {gamesOpen && !hasActiveGame && (
+            <div
+              className="games-rollup-menu"
+              role="menu"
+              aria-label="Mini games"
+            >
+              <button
+                type="button"
+                className="game-option-btn"
+                disabled={!isRoomAdmin}
+                onClick={() => {
+                  onStartGame('tictactoe');
+                  setGamesOpen(false);
+                }}
+                title={
+                  isRoomAdmin
+                    ? 'Start Tic-Tac-Toe'
+                    : 'Only the room owner can start a game'
+                }
+              >
+                <span className="game-xox-symbol" aria-hidden="true">
+                  <span className="sym-x">X</span>
+                  <span className="sym-o">O</span>
+                  <span className="sym-x">X</span>
+                </span>
+                <span className="game-option-label">Tic-Tac-Toe</span>
+              </button>
+
+              <button
+                type="button"
+                className="game-option-btn"
+                disabled={!isRoomAdmin}
+                onClick={() => {
+                  onStartGame('battleships');
+                  setGamesOpen(false);
+                }}
+                title={
+                  isRoomAdmin
+                    ? 'Start Battleships'
+                    : 'Only the room owner can start a game'
+                }
+              >
+                <Ship size={16} />
+                <span className="game-option-label">Battleships</span>
+              </button>
+
+              <button
+                type="button"
+                className="game-option-btn"
+                disabled
+                title="Dots & Boxes — coming soon"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  width="16"
+                  height="16"
+                  className="game-dots-symbol"
+                  aria-hidden="true"
+                >
+                  <line x1="4" y1="4" x2="16" y2="4" />
+                  <line x1="4" y1="4" x2="4" y2="16" />
+                  <line x1="16" y1="4" x2="16" y2="16" strokeDasharray="2 2" />
+                  <line x1="4" y1="16" x2="16" y2="16" strokeDasharray="2 2" />
+                  <circle cx="4" cy="4" r="2" />
+                  <circle cx="16" cy="4" r="2" />
+                  <circle cx="4" cy="16" r="2" />
+                  <circle cx="16" cy="16" r="2" />
+                </svg>
+                <span className="game-option-label">Dots &amp; Boxes</span>
+              </button>
             </div>
           )}
         </div>
@@ -478,15 +612,6 @@ export function Toolbar({
       <div className="toolbar-divider" />
 
       <div className="toolbar-group">
-        <button
-          type="button"
-          className="tool-btn"
-          onClick={onDeleteSelected}
-          title="Delete selected (Del)"
-          aria-label="Delete selected"
-        >
-          <SquareX size={18} />
-        </button>
         <button
           type="button"
           className="tool-btn danger"

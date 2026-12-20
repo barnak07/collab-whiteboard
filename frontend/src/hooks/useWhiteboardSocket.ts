@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BattleshipsActionPayload,
   ClientMessage,
   ConnectionStatus,
+  GameState,
+  GameType,
   PeerInfo,
   RemoteCursor,
   SerializedFabricObject,
@@ -64,6 +67,7 @@ export function useWhiteboardSocket({
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [adminClientId, setAdminClientId] = useState<string | null>(null);
   const [allowAllEraser, setAllowAllEraser] = useState<boolean>(false);
+  const [gameState, setGameState] = useState<GameState | null>(null);
   const [remoteCursors, setRemoteCursors] = useState<
     Record<string, RemoteCursor>
   >({});
@@ -128,12 +132,16 @@ export function useWhiteboardSocket({
             setPeers(msg.peers);
             setAdminClientId(msg.adminClientId ?? null);
             setAllowAllEraser(Boolean(msg.allowAllEraser));
+            setGameState(msg.game ?? null);
             setRemoteCursors({});
             onCanvasMessageRef.current(msg);
             break;
           case 'room:policy':
             setAdminClientId(msg.adminClientId);
             setAllowAllEraser(msg.allowAllEraser);
+            break;
+          case 'game:state':
+            setGameState(msg.game);
             break;
           case 'peer:joined':
             setPeers((prev) =>
@@ -303,11 +311,37 @@ export function useWhiteboardSocket({
     [sendMessage],
   );
 
+  const sendGameStart = useCallback(
+    (gameType: GameType, x: number, y: number) => {
+      sendMessage({ type: 'game:start', gameType, x, y });
+    },
+    [sendMessage],
+  );
+
+  const sendGameMove = useCallback(
+    (cell: number) => {
+      sendMessage({ type: 'game:move', cell });
+    },
+    [sendMessage],
+  );
+
+  const sendBattleshipsAction = useCallback(
+    (payload: BattleshipsActionPayload) => {
+      sendMessage({ type: 'game:bs_action', ...payload });
+    },
+    [sendMessage],
+  );
+
+  const sendGameDiscard = useCallback(() => {
+    sendMessage({ type: 'game:discard' });
+  }, [sendMessage]);
+
   return {
     connectionStatus,
     peers,
     adminClientId,
     allowAllEraser,
+    gameState,
     remoteCursors,
     sendShapeUpsert,
     sendShapeDelete,
@@ -317,5 +351,9 @@ export function useWhiteboardSocket({
     sendReactionPop,
     sendViewportSync,
     sendRoomPolicy,
+    sendGameStart,
+    sendGameMove,
+    sendBattleshipsAction,
+    sendGameDiscard,
   };
 }

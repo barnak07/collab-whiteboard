@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from app.game import is_stalemate_imminent
 from app.main import app
 
 
@@ -249,3 +250,191 @@ def test_admin_eraser_policy_and_succession() -> None:
         with client.websocket_connect(f"/ws/{room_id}?client_id=next-1") as ws_next:
             init_next = ws_next.receive_json()
             assert init_next["adminClientId"] == "next-1"
+
+
+def test_early_stalemate_detection() -> None:
+    # 2 empty cells (7, 8), O to move -> O gets 1 move, X gets 1 move; neither can win
+    board = [
+        "X", "X", "O",
+        "O", "O", "X",
+        "X", "",  "",
+    ]
+    assert is_stalemate_imminent(board, "O") is True
+
+    # Winnable board (X can win on 8 via 0-4-8)
+    winnable = [
+        "X", "O", "O",
+        "O", "X", "X",
+        "O", "", "",
+    ]
+    assert is_stalemate_imminent(winnable, "X") is False
+
+
+def test_tictactoe_turns_win_and_discard() -> None:
+    room_id = "test-room-ttt"
+    with TestClient(app) as client:
+        with (
+            client.websocket_connect(f"/ws/{room_id}?client_id=admin-1") as ws_a,
+            client.websocket_connect(f"/ws/{room_id}?client_id=peer-2") as ws_b,
+        ):
+            assert ws_a.receive_json()["game"] is None
+            assert ws_b.receive_json()["game"] is None
+            assert ws_a.receive_json()["type"] == "peer:joined"
+
+            # Non-admin cannot start
+            ws_b.send_json({"type": "game:start", "gameType": "tictactoe", "x": 100, "y": 200})
+            assert ws_b.receive_json()["type"] == "error"
+
+            # Admin starts Tic-Tac-Toe
+            ws_a.send_json({"type": "game:start", "gameType": "tictactoe", "x": 100, "y": 200})
+            g_a = ws_a.receive_json()
+            g_b = ws_b.receive_json()
+            assert g_a["type"] == "game:state"
+            assert g_a["game"]["turn"] == "X"
+            assert g_b["game"]["x"] == 100
+
+            # Admin plays X at cell 0
+            ws_a.send_json({"type": "game:move", "cell": 0})
+            m1_a = ws_a.receive_json()
+            m1_b = ws_b.receive_json()
+            assert m1_a["game"]["board"][0] == "X"
+            assert m1_b["game"]["turn"] == "O"
+
+            # Same player cannot play O (ignored)
+            ws_a.send_json({"type": "game:move", "cell": 3})
+
+            # Peer plays O at cell 3
+            ws_b.send_json({"type": "game:move", "cell": 3})
+            m2_a = ws_a.receive_json()
+            assert m2_a["game"]["board"][3] == "O"
+            assert m2_a["game"]["playerO"] == "peer-2"
+            assert ws_b.receive_json()["game"]["turn"] == "X"
+
+            # Finish X win along top row (0, 1, 2)
+            ws_a.send_json({"type": "game:move", "cell": 1})
+            assert ws_a.receive_json()["game"]["turn"] == "O"
+            assert ws_b.receive_json()["game"]["turn"] == "O"
+
+            ws_b.send_json({"type": "game:move", "cell": 4})
+            assert ws_a.receive_json()["game"]["turn"] == "X"
+            assert ws_b.receive_json()["game"]["turn"] == "X"
+
+            ws_a.send_json({"type": "game:move", "cell": 2})
+            win_a = ws_a.receive_json()
+            win_b = ws_b.receive_json()
+            assert win_a["game"]["roundStatus"] == "win"
+            assert win_a["game"]["winner"] == "X"
+            assert win_a["game"]["scoreX"] == 1
+            assert win_b["game"]["winLine"] == [0, 1, 2]
+
+            # Non-admin cannot discard
+            ws_b.send_json({"type": "game:discard"})
+            assert ws_b.receive_json()["type"] == "error"
+
+            # Admin discards game
+            ws_a.send_json({"type": "game:discard"})
+            assert ws_a.receive_json() == {"type": "game:state", "game": None}
+            assert ws_b.receive_json() == {"type": "game:state", "game": None}
+
+
+def test_battleships_setup_privacy_turns_and_win() -> None:
+    room_id = "test-room-bs"
+    with TestClient(app) as client:
+        with (
+            client.websocket_connect(f"/ws/{room_id}?client_id=admin-1") as ws_red,
+            client.websocket_connect(f"/ws/{room_id}?client_id=peer-2") as ws_blue,
+            client.websocket_connect(f"/ws/{room_id}?client_id=spec-3") as ws_spec,
+        ):
+            assert ws_red.receive_json()["game"] is None
+            assert ws_blue.receive_json()["game"] is None
+            assert ws_spec.receive_json()["game"] is None
+            # Drain peer:joined notifications
+            assert ws_red.receive_json()["type"] == "peer:joined"
+            assert ws_red.receive_json()["type"] == "peer:joined"
+            assert ws_blue.receive_json()["type"] == "peer:joined"
+
+            # Admin starts Battleships
+            ws_red.send_json({"type": "game:start", "gameType": "battleships", "x": 50, "y": 80})
+            s_red = ws_red.receive_json()["game"]
+            s_blue = ws_blue.receive_json()["game"]
+            s_spec = ws_spec.receive_json()["game"]
+            assert s_red["gameType"] == "battleships"
+            assert s_red["phase"] == "setup"
+            assert s_blue["gridSize"] == 8
+            assert s_spec["fleetSizes"] == [4, 3, 3, 2]
+
+            # Red randomizes fleet -> Red sees own ships, Blue & Spec do not
+            ws_red.send_json({"type": "game:bs_action", "action": "randomize"})
+            g_red = ws_red.receive_json()["game"]
+            g_blue = ws_blue.receive_json()["game"]
+            g_spec = ws_spec.receive_json()["game"]
+            assert g_red["playerRed"] == "admin-1"
+            assert len(g_red["redShips"]) == 4
+            assert all(len(s) > 0 for s in g_red["redShips"])
+            assert g_blue["redShips"] == []
+            assert g_spec["redShips"] == []
+
+            # Blue manually places ships cleanly (rows 0..3)
+            blue_placements = [
+                (0, 0, "H"),   # 0,1,2,3
+                (1, 8, "H"),   # 8,9,10
+                (2, 16, "H"),  # 16,17,18
+                (3, 24, "H"),  # 24,25
+            ]
+            for ship_idx, start_cell, orient in blue_placements:
+                ws_blue.send_json(
+                    {
+                        "type": "game:bs_action",
+                        "action": "place",
+                        "shipIndex": ship_idx,
+                        "startCell": start_cell,
+                        "orientation": orient,
+                    }
+                )
+                ws_red.receive_json()
+                g_blue = ws_blue.receive_json()["game"]
+                ws_spec.receive_json()
+            assert g_blue["playerBlue"] == "peer-2"
+            assert g_blue["blueShips"][0] == [0, 1, 2, 3]
+
+            # Ready both players
+            ws_red.send_json({"type": "game:bs_action", "action": "ready"})
+            ws_red.receive_json()
+            ws_blue.receive_json()
+            ws_spec.receive_json()
+
+            ws_blue.send_json({"type": "game:bs_action", "action": "ready"})
+            p_red = ws_red.receive_json()["game"]
+            p_blue = ws_blue.receive_json()["game"]
+            p_spec = ws_spec.receive_json()["game"]
+            assert p_red["phase"] == "playing"
+            assert p_red["turn"] == "R"
+            assert p_blue["redShips"] == []
+            assert p_spec["blueShips"] == []
+
+            # Helper to step alternating shots until Red sinks all 12 of Blue's cells
+            blue_targets = [0, 1, 2, 3, 8, 9, 10, 16, 17, 18, 24, 25]
+            red_targets = [c for c in range(64) if c not in {x for s in g_red["redShips"] for x in s}]
+            for idx, b_cell in enumerate(blue_targets):
+                ws_red.send_json({"type": "game:bs_action", "action": "fire", "cell": b_cell})
+                st_red = ws_red.receive_json()["game"]
+                st_blue = ws_blue.receive_json()["game"]
+                st_spec = ws_spec.receive_json()["game"]
+                if idx < len(blue_targets) - 1:
+                    assert b_cell in st_red["redHits"]
+                    assert st_red["phase"] == "playing"
+                    assert st_blue["turn"] == "B"
+                    ws_blue.send_json(
+                        {"type": "game:bs_action", "action": "fire", "cell": red_targets[idx]}
+                    )
+                    ws_red.receive_json()
+                    ws_blue.receive_json()
+                    ws_spec.receive_json()
+                else:
+                    # Final hit: Red wins, score increments, both fleets revealed to everyone
+                    assert st_red["phase"] == "win"
+                    assert st_red["winner"] == "R"
+                    assert st_red["scoreRed"] == 1
+                    assert st_red["blueSunkIndices"] == [0, 1, 2, 3]
+                    assert len(st_blue["redShips"]) == 4
+                    assert len(st_spec["blueShips"]) == 4

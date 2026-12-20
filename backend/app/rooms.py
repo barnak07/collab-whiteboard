@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 from fastapi import WebSocket
 
+from .game import BattleshipsState, TicTacToeState, check_winner, is_stalemate_imminent
 from .models import (
     BoardClearMessage,
     CursorMoveMessage,
+    GameBattleshipsActionMessage,
+    GameDiscardMessage,
+    GameMoveMessage,
+    GameStartMessage,
     IncomingMessage,
     LaserPointMessage,
     PeerInfo,
@@ -30,6 +36,7 @@ class RoomState:
     shapes: dict[str, dict[str, Any]] = field(default_factory=dict)
     admin_client_id: str | None = None
     allow_all_eraser: bool = False
+    game: TicTacToeState | BattleshipsState | None = None
 
 
 class RoomManager:
@@ -65,6 +72,7 @@ class RoomManager:
                 "peers": other_peers,
                 "adminClientId": room.admin_client_id,
                 "allowAllEraser": room.allow_all_eraser,
+                "game": room.game.to_dict(peer.clientId) if room.game else None,
             }
         )
 
@@ -85,6 +93,19 @@ class RoomManager:
                 {"type": "peer:left", "clientId": client_id},
                 exclude_client_id=client_id,
             )
+            if room.game is not None:
+                game_changed = False
+                if isinstance(room.game, TicTacToeState):
+                    if room.game.player_x == client_id:
+                        room.game.player_x = None
+                        game_changed = True
+                    if room.game.player_o == client_id:
+                        room.game.player_o = None
+                        game_changed = True
+                elif isinstance(room.game, BattleshipsState):
+                    game_changed = room.game.handle_disconnect(client_id)
+                if game_changed:
+                    await self._broadcast_game_state(room_id)
             if room.admin_client_id == client_id:
                 room.admin_client_id = next(iter(room.clients.keys()), None)
                 if room.admin_client_id is not None:
@@ -246,6 +267,154 @@ class RoomManager:
                     "allowAllEraser": room.allow_all_eraser,
                 },
             )
+        elif isinstance(message, GameStartMessage):
+            if client_id != room.admin_client_id:
+                await session.websocket.send_json(
+                    {
+                        "type": "error",
+                        "message": "Only the room owner can start a game",
+                    }
+                )
+                return
+            if message.gameType == "battleships":
+                room.game = BattleshipsState(x=message.x, y=message.y)
+            else:
+                room.game = TicTacToeState(x=message.x, y=message.y)
+            await self._broadcast_game_state(room_id)
+        elif isinstance(message, GameDiscardMessage):
+            if client_id != room.admin_client_id:
+                await session.websocket.send_json(
+                    {
+                        "type": "error",
+                        "message": "Only the room owner can discard the game",
+                    }
+                )
+                return
+            room.game = None
+            await self._broadcast_game_state(room_id)
+        elif isinstance(message, GameMoveMessage):
+            game = room.game
+            if not isinstance(game, TicTacToeState) or game.round_status != "playing":
+                return
+            if game.board[message.cell] != "":
+                return
+
+            if game.turn == "X":
+                if game.player_x is None:
+                    if game.player_o == client_id:
+                        return
+                    game.player_x = client_id
+                elif game.player_x != client_id:
+                    return
+                game.board[message.cell] = "X"
+                next_turn = "O"
+            else:
+                if game.player_o is None:
+                    if game.player_x == client_id:
+                        return
+                    game.player_o = client_id
+                elif game.player_o != client_id:
+                    return
+                game.board[message.cell] = "O"
+                next_turn = "X"
+
+            winner, win_line = check_winner(game.board)
+            if winner is not None:
+                game.round_status = "win"
+                game.winner = winner
+                game.win_line = win_line
+                if winner == "X":
+                    game.score_x += 1
+                else:
+                    game.score_o += 1
+                self._schedule_round_reset(room_id, game.game_id, game.round_gen)
+            elif is_stalemate_imminent(game.board, next_turn):
+                game.round_status = "stalemate"
+                self._schedule_round_reset(room_id, game.game_id, game.round_gen)
+            else:
+                game.turn = next_turn  # type: ignore[assignment]
+
+            await self._broadcast_game_state(room_id)
+        elif isinstance(message, GameBattleshipsActionMessage):
+            game = room.game
+            if not isinstance(game, BattleshipsState):
+                return
+
+            changed = False
+            won = False
+            if message.action == "fire":
+                if message.cell is not None:
+                    changed, won = game.fire_shot(client_id, message.cell)
+            elif game.phase == "setup":
+                role = game.ensure_seat(client_id)
+                if role is not None:
+                    if message.action == "place":
+                        if (
+                            message.shipIndex is not None
+                            and message.startCell is not None
+                            and message.orientation is not None
+                        ):
+                            changed = game.place_ship(
+                                role,
+                                message.shipIndex,
+                                message.startCell,
+                                message.orientation,
+                            )
+                    elif message.action == "remove":
+                        if message.shipIndex is not None:
+                            changed = game.remove_ship(role, message.shipIndex)
+                    elif message.action == "randomize":
+                        changed = game.randomize_fleet(role)
+                    elif message.action == "ready":
+                        changed = game.lock_ready(role, True)
+                    elif message.action == "unready":
+                        changed = game.lock_ready(role, False)
+
+            if not changed:
+                return
+
+            if won:
+                self._schedule_round_reset(room_id, game.game_id, game.round_gen, delay=2.4)
+
+            await self._broadcast_game_state(room_id)
+
+    def _schedule_round_reset(
+        self,
+        room_id: str,
+        game_id: str,
+        round_gen: int,
+        delay: float = 1.4,
+    ) -> None:
+        async def _reset_after_delay() -> None:
+            await asyncio.sleep(delay)
+            room = self._rooms.get(room_id)
+            if room is None or room.game is None:
+                return
+            if room.game.game_id != game_id or room.game.round_gen != round_gen:
+                return
+            room.game.reset_round()
+            await self._broadcast_game_state(room_id)
+
+        asyncio.create_task(_reset_after_delay())
+
+    async def _broadcast_game_state(self, room_id: str) -> None:
+        room = self._rooms.get(room_id)
+        if room is None:
+            return
+
+        stale_clients: list[str] = []
+        for cid, session in list(room.clients.items()):
+            payload = {
+                "type": "game:state",
+                "game": room.game.to_dict(cid) if room.game else None,
+            }
+            try:
+                await session.websocket.send_json(payload)
+            except Exception:
+                stale_clients.append(cid)
+
+        for cid in stale_clients:
+            room.clients.pop(cid, None)
 
     async def broadcast(
         self,
