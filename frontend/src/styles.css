@@ -1196,9 +1196,9 @@ body,
 }
 
 .game-card {
-  width: 280px;
-  height: 344px;
-  padding: 16px 18px;
+  width: 348px;
+  height: 420px;
+  padding: 18px 20px;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.97);
   border: 1px solid rgba(148, 163, 184, 0.4);
@@ -1246,8 +1246,8 @@ body,
 }
 
 .ttt-grid {
-  width: 228px;
-  height: 228px;
+  width: 288px;
+  height: 288px;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
@@ -1286,8 +1286,8 @@ body,
 }
 
 .ttt-mark {
-  width: 46px;
-  height: 46px;
+  width: 58px;
+  height: 58px;
   fill: none;
   stroke-width: 5.5;
   stroke-linecap: round;
@@ -1342,9 +1342,9 @@ body,
 
 /* Battleships dual-grid board */
 .game-card.bs-card {
-  width: 472px;
-  height: 374px;
-  padding: 14px 18px;
+  width: 576px;
+  height: 446px;
+  padding: 16px 20px;
 }
 
 .bs-grids-row {
@@ -1352,7 +1352,7 @@ body,
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 20px;
 }
 
 .bs-grid-col {
@@ -1381,8 +1381,8 @@ body,
 }
 
 .bs-grid {
-  width: 208px;
-  height: 208px;
+  width: 256px;
+  height: 256px;
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   grid-template-rows: repeat(8, 1fr);
@@ -1461,8 +1461,8 @@ body,
 }
 
 .bs-hit-mark {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border-radius: 999px;
   background: #ffffff;
   border: 2.5px solid #dc2626;
@@ -1470,8 +1470,8 @@ body,
 }
 
 .bs-miss-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   background: #64748b;
 }

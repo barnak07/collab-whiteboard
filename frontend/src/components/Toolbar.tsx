@@ -3,7 +3,6 @@ import {
   Circle,
   Contrast,
   Eraser,
-  EyeOff,
   Flame,
   Gamepad2,
   Grid3X3,
@@ -647,7 +646,31 @@ export function Toolbar({
           aria-label="Toggle local scratchpad mode"
           aria-pressed={scratchpadMode}
         >
-          <EyeOff size={17} />
+          <svg
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            {/* Three spiral rings */}
+            <path d="M7 2.2v3.3" />
+            <path d="M11 2.2v3.3" />
+            <path d="M15 2.2v3.3" />
+            {/* Rounded notepad body opening cleanly for bottom-right pencil */}
+            <path d="M18.5 10V6.5a2.5 2.5 0 0 0-2.5-2.5H6a2.5 2.5 0 0 0-2.5 2.5v11.5a2.5 2.5 0 0 0 2.5 2.5h5.2" />
+            {/* Three note lines */}
+            <path d="M7 9.5h7" />
+            <path d="M7 13h4.5" />
+            <path d="M7 16.5h2.5" />
+            {/* Diagonal pencil at bottom-right */}
+            <path d="M21.2 12.6a1.5 1.5 0 0 0-2.1 0l-5.7 5.7-.6 2.7 2.7-.6 5.7-5.7a1.5 1.5 0 0 0 0-2.1Z" />
+            <path d="M17.8 13.9l2.1 2.1" />
+          </svg>
         </button>
 
         <button

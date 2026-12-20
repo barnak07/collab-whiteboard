@@ -10,11 +10,11 @@ import {
 
 const BOUNDARY_BUFFER = 22;
 
-const TTT_CARD_WIDTH = 280;
-const TTT_CARD_HEIGHT = 344;
+const TTT_CARD_WIDTH = 348;
+const TTT_CARD_HEIGHT = 420;
 
-const BS_CARD_WIDTH = 472;
-const BS_CARD_HEIGHT = 374;
+const BS_CARD_WIDTH = 576;
+const BS_CARD_HEIGHT = 446;
 
 function getCardDimensions(game: GameState): { width: number; height: number } {
   if (game.gameType === 'battleships') {
