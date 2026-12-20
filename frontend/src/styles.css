@@ -1594,3 +1594,87 @@ body,
   background: #16a34a;
   border-color: #16a34a;
 }
+
+/* Game winner confetti & loser red glow fade-out */
+.game-confetti-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 65;
+}
+
+.game-confetti-piece {
+  position: fixed;
+  top: -24px;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation-name: confetti-fall;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: forwards;
+}
+
+@keyframes confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) rotate(0deg);
+  }
+  8% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--confetti-drift, 32px), 104vh, 0)
+      rotate(var(--confetti-spin, 540deg));
+  }
+}
+
+.game-loser-glow-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 64;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(239, 68, 68, 0) 45%,
+    rgba(239, 68, 68, 0.22) 100%
+  );
+  box-shadow: inset 0 0 96px rgba(239, 68, 68, 0.65);
+  animation: loser-edge-glow 1.95s ease-out forwards;
+}
+
+@keyframes loser-edge-glow {
+  0% {
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.game-card.is-loser {
+  animation: game-card-loser-glow 1.95s ease-out forwards;
+}
+
+@keyframes game-card-loser-glow {
+  0% {
+    border-color: rgba(239, 68, 68, 0.85);
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.35),
+      0 14px 36px rgba(239, 68, 68, 0.28);
+  }
+  20% {
+    border-color: rgba(239, 68, 68, 0.9);
+    box-shadow: 0 0 0 8px rgba(239, 68, 68, 0.28),
+      0 14px 40px rgba(239, 68, 68, 0.35);
+  }
+  100% {
+    border-color: rgba(148, 163, 184, 0.4);
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+  }
+}

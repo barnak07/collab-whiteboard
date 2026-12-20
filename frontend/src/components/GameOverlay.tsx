@@ -158,9 +158,13 @@ function TicTacToeBoard({
   })();
 
   const winSet = new Set(game.winLine ?? []);
+  const isLoser =
+    game.roundStatus === 'win' &&
+    ((game.winner === 'X' && game.playerO === selfClientId) ||
+      (game.winner === 'O' && game.playerX === selfClientId));
 
   return (
-    <div className="game-card">
+    <div className={`game-card ${isLoser ? 'is-loser' : ''}`}>
       <div className="game-header">
         <span className="game-title-badge">XOX</span>
         <span
@@ -507,8 +511,13 @@ function BattleshipsBoard({
     });
   };
 
+  const isLoser =
+    game.phase === 'win' &&
+    ((game.winner === 'R' && game.playerBlue === selfClientId) ||
+      (game.winner === 'B' && game.playerRed === selfClientId));
+
   return (
-    <div className="game-card bs-card">
+    <div className={`game-card bs-card ${isLoser ? 'is-loser' : ''}`}>
       <div className="game-header">
         <span className="game-title-badge">BATTLESHIPS</span>
         <span className={`game-status-text ${statusAccentClass}`}>

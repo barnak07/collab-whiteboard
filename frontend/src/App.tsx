@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ConnectionBadge } from './components/ConnectionBadge';
+import { GameOutcomeOverlay } from './components/GameOutcomeOverlay';
 import { GameOverlay, getGameBounds } from './components/GameOverlay';
 import { LaserOverlay } from './components/LaserOverlay';
 import { NamePromptModal } from './components/NamePromptModal';
@@ -605,6 +606,11 @@ export function App() {
         onBattleshipsAction={sendBattleshipsAction}
         onWheelZoom={zoomAtClientPoint}
         onPointerMoveClient={emitCursorAtClientPoint}
+      />
+
+      <GameOutcomeOverlay
+        game={gameState}
+        selfClientId={identity.clientId}
       />
 
       <LaserOverlay
