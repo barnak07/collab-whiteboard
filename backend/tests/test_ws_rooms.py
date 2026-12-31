@@ -412,9 +412,29 @@ def test_battleships_setup_privacy_turns_and_win() -> None:
             assert p_blue["redShips"] == []
             assert p_spec["blueShips"] == []
 
-            # Helper to step alternating shots until Red sinks all 12 of Blue's cells
+            # 1) Miss shifts the turn: Red misses on empty cell 63 -> Blue's turn
+            red_empty_cells = [
+                c for c in range(64) if c not in {x for s in g_red["redShips"] for x in s}
+            ]
+            ws_red.send_json({"type": "game:bs_action", "action": "fire", "cell": 63})
+            miss_r = ws_red.receive_json()["game"]
+            miss_b = ws_blue.receive_json()["game"]
+            ws_spec.receive_json()
+            assert miss_r["turn"] == "B"
+            assert miss_b["lastShotInfo"] == "Red missed"
+
+            # Blue misses -> turn shifts back to Red
+            ws_blue.send_json(
+                {"type": "game:bs_action", "action": "fire", "cell": red_empty_cells[0]}
+            )
+            ws_red.receive_json()
+            miss_back = ws_blue.receive_json()["game"]
+            ws_spec.receive_json()
+            assert miss_back["turn"] == "R"
+            assert miss_back["lastShotInfo"] == "Blue missed"
+
+            # 2) Hits keep the turn with Red until all 12 ship cells are sunk
             blue_targets = [0, 1, 2, 3, 8, 9, 10, 16, 17, 18, 24, 25]
-            red_targets = [c for c in range(64) if c not in {x for s in g_red["redShips"] for x in s}]
             for idx, b_cell in enumerate(blue_targets):
                 ws_red.send_json({"type": "game:bs_action", "action": "fire", "cell": b_cell})
                 st_red = ws_red.receive_json()["game"]
@@ -423,13 +443,12 @@ def test_battleships_setup_privacy_turns_and_win() -> None:
                 if idx < len(blue_targets) - 1:
                     assert b_cell in st_red["redHits"]
                     assert st_red["phase"] == "playing"
-                    assert st_blue["turn"] == "B"
+                    assert st_red["turn"] == "R"
+                    assert st_blue["turn"] == "R"
+                    # Out-of-turn shot by Blue is ignored while Red keeps bonus turn
                     ws_blue.send_json(
-                        {"type": "game:bs_action", "action": "fire", "cell": red_targets[idx]}
+                        {"type": "game:bs_action", "action": "fire", "cell": red_empty_cells[1]}
                     )
-                    ws_red.receive_json()
-                    ws_blue.receive_json()
-                    ws_spec.receive_json()
                 else:
                     # Final hit: Red wins, score increments, both fleets revealed to everyone
                     assert st_red["phase"] == "win"

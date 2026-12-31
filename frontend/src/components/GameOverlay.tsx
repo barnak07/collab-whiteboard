@@ -441,9 +441,13 @@ function BattleshipsBoard({
     }
     if (game.phase === 'playing') {
       if (isMyTurnToFire) {
-        return game.lastShotInfo
-          ? `Your turn — ${game.lastShotInfo}`
-          : 'Your turn — fire on Target';
+        if (!game.lastShotInfo) return 'Your turn — fire on Target';
+        const isStreak =
+          game.lastShotInfo.includes('hit') ||
+          game.lastShotInfo.includes('sunk');
+        return isStreak
+          ? `${game.lastShotInfo} Fire again`
+          : `Your turn — ${game.lastShotInfo}`;
       }
       if (myRole !== null) {
         return game.lastShotInfo

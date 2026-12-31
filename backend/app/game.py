@@ -322,13 +322,11 @@ class BattleshipsState:
 
         shot_set = set(shots)
         hit_ship = target_ships[hit_ship_idx]
-        if all(c in shot_set for c in hit_ship):
-            ship_name = BS_FLEET_NAMES[hit_ship_idx]
-            self.last_shot_info = f"{actor_label} sunk {ship_name}!"
-        else:
-            self.last_shot_info = f"{actor_label} scored a hit!"
+        sunk_ship = all(c in shot_set for c in hit_ship)
+        ship_name = BS_FLEET_NAMES[hit_ship_idx]
 
         if _all_ships_sunk(target_ships, shots):
+            self.last_shot_info = f"{actor_label} sunk {ship_name}!"
             self.phase = "win"
             self.winner = role
             if role == "R":
@@ -337,7 +335,12 @@ class BattleshipsState:
                 self.score_blue += 1
             return True, True
 
-        self.turn = "B" if role == "R" else "R"
+        # Hit/sink grants the shooter another shot; only misses switch turns.
+        self.last_shot_info = (
+            f"{actor_label} sunk {ship_name}!"
+            if sunk_ship
+            else f"{actor_label} scored a hit!"
+        )
         return True, False
 
     def handle_disconnect(self, client_id: str) -> bool:
