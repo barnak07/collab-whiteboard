@@ -771,7 +771,7 @@ body,
   bottom: calc(100% + 14px);
   left: 50%;
   transform: translateX(-50%);
-  width: 320px;
+  width: 330px;
   padding: 10px;
   background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(12px);
@@ -786,8 +786,8 @@ body,
 
 .emoji-grid {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .emoji-layer-divider {
@@ -797,11 +797,15 @@ body,
 }
 
 .emoji-choice-btn {
+  width: 100%;
+  min-width: 0;
   height: 34px;
+  padding: 0;
   border: 1px solid transparent;
   border-radius: 10px;
   background: #f8fafc;
   font-size: 18px;
+  line-height: 1;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
