@@ -1,9 +1,9 @@
+import type { ComponentType } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
   Circle,
   Contrast,
   Eraser,
-  Flame,
   Gamepad2,
   Grid3X3,
   Hand,
@@ -77,13 +77,49 @@ interface ToolbarProps {
   onClearBoard: () => void;
 }
 
-const TOOLS: { id: ToolType; label: string; icon: typeof MousePointer2 }[] = [
+function LaserPointerIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <g transform="rotate(-45 12 12)">
+        {/* Rounded handheld pointer body */}
+        <rect x="2.5" y="9.4" width="9" height="5.2" rx="1.4" />
+        {/* Power button dot */}
+        <circle cx="8" cy="12" r="0.95" fill="currentColor" stroke="none" />
+        {/* Rounded emitter tip */}
+        <path d="M11.5 10.7h1.4a1.3 1.3 0 0 1 0 2.6h-1.4" />
+        {/* Radial burst ticks */}
+        <line x1="12.2" y1="8.8" x2="11.6" y2="6.8" />
+        <line x1="14.3" y1="8.9" x2="15.4" y2="7.1" />
+        <line x1="12.2" y1="15.2" x2="11.6" y2="17.2" />
+        <line x1="14.3" y1="15.1" x2="15.4" y2="16.9" />
+        {/* Laser beam */}
+        <line x1="16" y1="12" x2="23.5" y2="12" />
+      </g>
+    </svg>
+  );
+}
+
+const TOOLS: {
+  id: ToolType;
+  label: string;
+  icon: ComponentType<{ size?: number }>;
+}[] = [
   { id: 'select', label: 'Select (V)', icon: MousePointer2 },
   { id: 'pan', label: 'Pan (H / Space)', icon: Hand },
   { id: 'pen', label: 'Pen (P)', icon: Pencil },
   { id: 'magic-pen', label: 'Magic Pen (M)', icon: WandSparkles },
   { id: 'eraser', label: 'Stroke Eraser (E)', icon: Eraser },
-  { id: 'laser', label: 'Laser Pointer (X)', icon: Flame },
+  { id: 'laser', label: 'Laser Pointer (X)', icon: LaserPointerIcon },
   { id: 'rect', label: 'Rectangle (R)', icon: Square },
   { id: 'ellipse', label: 'Ellipse (O)', icon: Circle },
   { id: 'line', label: 'Line (L)', icon: Minus },
